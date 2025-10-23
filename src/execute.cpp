@@ -193,3 +193,33 @@ void destroy_context([[maybe_unused]] void* context) {}
 
 
 //this is a test commit, understanding the code and the base solution, will start the implementaion soon
+
+//my code 
+
+using namespace std;
+template <typename Key, typename Value>
+
+class RobinHoodHash {
+    private: 
+        struct Bucket {
+            Key key;
+            Value value;
+            size_t psl; 
+            bool occupied;
+
+            Bucket(): psl(0), occupied(false) {}
+        };
+
+        vector <Bucket> table;
+        size_t num_elements;
+        static constexpr double MAX_LOAD_FACTOR = 0.7;
+        
+        public: 
+            RobinHoodHash(size_t initial_capacity = 16): table(initial_capacity), num_elements(0) {}
+
+            Bucket* find(const Key& key);
+            Bucket* end() { return nullptr; }
+            void insert(const Key *key, const Value &value);
+            size_t hash(const Key &key);
+            void rehash();
+};
