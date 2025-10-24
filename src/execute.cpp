@@ -210,7 +210,7 @@ class RobinHoodHash {
             Bucket(): psl(0), occupied(false) {}
         };
 
-        vector <Bucket> table;
+        vector <Bucket> table;  
         size_t num_elements;
         static constexpr double MAX_LOAD_FACTOR = 0.7;
         
@@ -219,7 +219,53 @@ class RobinHoodHash {
 
             Bucket* find(const Key& key);
             Bucket* end() { return nullptr; }
-            void insert(const Key *key, const Value &value);
-            size_t hash(const Key &key);
+            void insert(const Key &key, const Value &value);
+            size_t hash_func(const Key &key) const;  
             void rehash();
 };
+
+template <typename Key, typename Value>
+size_t RobinHoodHash<Key, Value>::hash_func(const Key &key) const 
+{
+    return hash<Key>()(key) % table.size();
+}
+
+template <typename Key, typename Value>
+void RobinHoodHash<Key, Value>::insert(const Key &key, const Value &value)
+{
+    size_t idx = hash_func(key);
+    size_t psl = 0;
+    Bucket new_bucket;
+    new_bucket.key = key;
+    new_bucket.value = value;
+    new_bucket.psl = psl;
+    new_bucket.occupied = true;
+
+    while (true) {
+        if (!table[idx].occupied) {         //not occupied put it in the bucket with index idx
+            table[idx] = new_bucket;
+            num_elements++;
+            break;
+        }
+        else {                              
+            if (table[idx].key == key) {            //key already exists append the value
+                table[idx].value.insert(table[idx].value.end(), value.begin(), value.end());
+                return;
+            }
+
+            if (table[idx].psl < new_bucket.psl) {      //check psl and "robin hood" swap
+                swap(table[idx], new_bucket);
+            }
+        }
+
+        idx = (idx + 1) % table.size();           //move to next bucket
+        psl++;
+        new_bucket.psl = psl;
+
+        if (double(num_elements) / table.size() > MAX_LOAD_FACTOR) {
+            rehash();
+            insert(new_bucket.key, new_bucket.value);
+            return;
+        }
+    }
+}
