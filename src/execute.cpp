@@ -434,7 +434,7 @@ struct JoinRobinAlgorithm {
 };
 
 
-ExecuteResult execute_hash_join(const Plan&          plan,
+ExecuteResult execute_hash_join_robin(const Plan&          plan,
                                 const JoinNode&     join,
                                 const std::vector<std::tuple<size_t, DataType>>& output_attrs) {
     auto left_idx    = join.left;
@@ -479,5 +479,30 @@ ExecuteResult execute_hash_join(const Plan&          plan,
     return results;
 }
 
+
+ExecuteResult execute_impl_robin(const Plan& plan, size_t node_idx) {
+    auto& node = plan.nodes[node_idx];
+    return std::visit(
+        [&](const auto& value) {
+            using T = std::decay_t<decltype(value)>;
+            if constexpr (std::is_same_v<T, JoinNode>) {
+                return execute_hash_join_robin(plan, value, node.output_attrs);
+            } else {
+                return execute_scan(plan, value, node.output_attrs);
+            }
+        },
+        node.data);
+}
+
+
+ColumnarTable execute_robin(const Plan& plan, [[maybe_unused]] void* context) {
+    namespace views = ranges::views;
+    auto ret        = execute_impl_robin(plan, plan.root);
+    auto ret_types  = plan.nodes[plan.root].output_attrs
+                   | views::transform([](const auto& v) { return std::get<1>(v); })
+                   | ranges::to<std::vector<DataType>>();
+    Table table{std::move(ret), std::move(ret_types)};
+    return table.to_columnar();
+}
 
 } // new namespace Contest
