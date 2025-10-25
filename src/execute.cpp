@@ -506,3 +506,32 @@ ColumnarTable execute_robin(const Plan& plan, [[maybe_unused]] void* context) {
 }
 
 } // new namespace Contest
+
+
+
+// enum class HashAlgorithm {
+//     BASE,
+//     ROBIN,
+//     HOPSCOTCH,
+//     CUCKOO
+// };
+
+
+// return execute_selected_hash_join(plan, value, node.output_attrs);
+
+// ExecuteResult execute_selected_hash_join(const Plan& plan,
+//                                          const JoinNode& join,
+//                                          const std::vector<std::tuple<size_t, DataType>>& output_attrs)
+// {
+//     switch (plan.hash_algo) { // we'll store selection in Plan (explained below)
+//         case HashAlgorithm::BASE:
+//             return execute_hash_join(plan, join, output_attrs);
+//         case HashAlgorithm::ROBIN:
+//             return execute_hash_join_robin(plan, join, output_attrs);
+//         case HashAlgorithm::HOPSCOTCH:
+//             return execute_hash_join_hopscotch(plan, join, output_attrs);
+//         case HashAlgorithm::CUCKOO:
+//             return execute_hash_join_cuckoo(plan, join, output_attrs);
+//     }
+//     throw std::runtime_error("Unknown hash algorithm");
+// }
