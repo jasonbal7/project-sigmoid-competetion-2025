@@ -523,7 +523,7 @@ ColumnarTable execute_robin(const Plan& plan, [[maybe_unused]] void* context) {
 //                                          const JoinNode& join,
 //                                          const std::vector<std::tuple<size_t, DataType>>& output_attrs)
 // {
-//     switch (plan.hash_algo) { // we'll store selection in Plan (explained below)
+//     switch (plan.hash_algo) { //store selection in Plan (explained below)
 //         case HashAlgorithm::BASE:
 //             return execute_hash_join(plan, join, output_attrs);
 //         case HashAlgorithm::ROBIN:
@@ -535,3 +535,21 @@ ColumnarTable execute_robin(const Plan& plan, [[maybe_unused]] void* context) {
 //     }
 //     throw std::runtime_error("Unknown hash algorithm");
 // }
+
+//in plan.h
+// struct Plan {
+//     ...
+//     HashAlgorithm hash_algo = HashAlgorithm::BASE; //BASE by default
+// };
+
+// plan.hash_algo = HashAlgorithm::ROBIN;
+
+// execute()
+//   ↳ execute_impl()
+//       ↳ std::visit(...)
+//           ↳ execute_selected_hash_join(...)
+//                 ↳ one of: 
+//                      • execute_hash_join (base)
+//                      • execute_hash_join_robin
+//                      • execute_hash_join_hopscotch
+//                      • execute_hash_join_cuckoo
