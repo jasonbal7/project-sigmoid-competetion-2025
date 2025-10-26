@@ -173,15 +173,15 @@ ExecuteResult execute_impl(const Plan& plan, size_t node_idx) {
         node.data);
 }
 
-ColumnarTable execute(const Plan& plan, [[maybe_unused]] void* context) {
-    namespace views = ranges::views;
-    auto ret        = execute_impl(plan, plan.root);
-    auto ret_types  = plan.nodes[plan.root].output_attrs
-                   | views::transform([](const auto& v) { return std::get<1>(v); })
-                   | ranges::to<std::vector<DataType>>();
-    Table table{std::move(ret), std::move(ret_types)};
-    return table.to_columnar();
-}
+// ColumnarTable execute(const Plan& plan, [[maybe_unused]] void* context) {
+//     namespace views = ranges::views;
+//     auto ret        = execute_impl(plan, plan.root);
+//     auto ret_types  = plan.nodes[plan.root].output_attrs
+//                    | views::transform([](const auto& v) { return std::get<1>(v); })
+//                    | ranges::to<std::vector<DataType>>();
+//     Table table{std::move(ret), std::move(ret_types)};
+//     return table.to_columnar();
+// }
 
 void* build_context() {
     return nullptr;
@@ -214,7 +214,7 @@ class RobinHoodHash {
         static constexpr double MAX_LOAD_FACTOR = 0.7;
         
         public: 
-            RobinHoodHash(size_t initial_capacity = 16): table(initial_capacity), num_elements(0) {}
+            RobinHoodHash(size_t initial_capacity = 64): table(initial_capacity), num_elements(0) {}
 
             Bucket* find(const Key& key);
             Bucket* end() { return nullptr; }
@@ -232,6 +232,10 @@ size_t RobinHoodHash<Key, Value>::hash_func(const Key &key) const
 template <typename Key, typename Value>
 void RobinHoodHash<Key, Value>::insert(const Key &key, const Value &value)
 {
+    if ((num_elements + 1.0) / table.size() > MAX_LOAD_FACTOR) {
+        rehash();
+    }
+
     size_t idx = hash_func(key);
     size_t psl = 0;
     Bucket new_bucket;
@@ -257,15 +261,9 @@ void RobinHoodHash<Key, Value>::insert(const Key &key, const Value &value)
             }
         }
 
-        idx = (idx + 1) % table.size();           //move to next bucket
+        idx = (idx + 1) % table.size();        //move to next bucket
         psl++;
         new_bucket.psl = psl;
-
-        if (double(num_elements) / table.size() > MAX_LOAD_FACTOR) {
-            rehash();
-            insert(new_bucket.key, new_bucket.value);
-            return;
-        }
     }
 }
 
@@ -495,7 +493,7 @@ ExecuteResult execute_impl_robin(const Plan& plan, size_t node_idx) {
 }
 
 
-ColumnarTable execute_robin(const Plan& plan, [[maybe_unused]] void* context) {
+ColumnarTable execute(const Plan& plan, [[maybe_unused]] void* context) {
     namespace views = ranges::views;
     auto ret        = execute_impl_robin(plan, plan.root);
     auto ret_types  = plan.nodes[plan.root].output_attrs
