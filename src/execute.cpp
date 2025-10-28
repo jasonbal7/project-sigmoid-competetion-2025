@@ -173,15 +173,15 @@ ExecuteResult execute_impl(const Plan& plan, size_t node_idx) {
         node.data);
 }
 
-// ColumnarTable execute(const Plan& plan, [[maybe_unused]] void* context) {
-//     namespace views = ranges::views;
-//     auto ret        = execute_impl(plan, plan.root);
-//     auto ret_types  = plan.nodes[plan.root].output_attrs
-//                    | views::transform([](const auto& v) { return std::get<1>(v); })
-//                    | ranges::to<std::vector<DataType>>();
-//     Table table{std::move(ret), std::move(ret_types)};
-//     return table.to_columnar();
-// }
+ColumnarTable execute(const Plan& plan, [[maybe_unused]] void* context) {
+    namespace views = ranges::views;
+    auto ret        = execute_impl(plan, plan.root);
+    auto ret_types  = plan.nodes[plan.root].output_attrs
+                   | views::transform([](const auto& v) { return std::get<1>(v); })
+                   | ranges::to<std::vector<DataType>>();
+    Table table{std::move(ret), std::move(ret_types)};
+    return table.to_columnar();
+}
 
 void* build_context() {
     return nullptr;
@@ -236,7 +236,8 @@ void RobinHoodHash<Key, Value>::insert(const Key &key, const Value &value)
         rehash();
     }
 
-    size_t idx = hash_func(key);
+    size_t mask = table.size() - 1;
+    size_t idx = hash_func(key) & mask;
     size_t psl = 0;
     Bucket new_bucket;
     new_bucket.key = key;
@@ -248,7 +249,7 @@ void RobinHoodHash<Key, Value>::insert(const Key &key, const Value &value)
         if (!table[idx].occupied) {         //not occupied put it in the bucket with index idx
             table[idx] = new_bucket;
             num_elements++;
-            break;
+            return;
         }
         else {                              
             if (table[idx].key == key) {            //key already exists append the value
@@ -261,16 +262,16 @@ void RobinHoodHash<Key, Value>::insert(const Key &key, const Value &value)
             }
         }
 
-        idx = (idx + 1) % table.size();        //move to next bucket
-        psl++;
-        new_bucket.psl = psl;
+        idx = (idx + 1) & mask;        //move to next bucket
+        new_bucket.psl++;
     }
 }
 
 template <typename Key, typename Value>
 typename RobinHoodHash<Key, Value>::Bucket* RobinHoodHash<Key, Value>::find(const Key &key)
 {
-    size_t idx = hash_func(key);
+    size_t mask = table.size() - 1;
+    size_t idx = hash_func(key) & mask;
     size_t current_psl = 0;
 
     while (true) {
@@ -288,7 +289,7 @@ typename RobinHoodHash<Key, Value>::Bucket* RobinHoodHash<Key, Value>::find(cons
             return nullptr;
         }
 
-        idx = (idx + 1) % table.size();
+        idx = (idx + 1) & mask;
         current_psl++;  
     }
 }
@@ -493,15 +494,15 @@ ExecuteResult execute_impl_robin(const Plan& plan, size_t node_idx) {
 }
 
 
-ColumnarTable execute(const Plan& plan, [[maybe_unused]] void* context) {
-    namespace views = ranges::views;
-    auto ret        = execute_impl_robin(plan, plan.root);
-    auto ret_types  = plan.nodes[plan.root].output_attrs
-                   | views::transform([](const auto& v) { return std::get<1>(v); })
-                   | ranges::to<std::vector<DataType>>();
-    Table table{std::move(ret), std::move(ret_types)};
-    return table.to_columnar();
-}
+// ColumnarTable execute(const Plan& plan, [[maybe_unused]] void* context) {
+//     namespace views = ranges::views;
+//     auto ret        = execute_impl_robin(plan, plan.root);
+//     auto ret_types  = plan.nodes[plan.root].output_attrs
+//                    | views::transform([](const auto& v) { return std::get<1>(v); })
+//                    | ranges::to<std::vector<DataType>>();
+//     Table table{std::move(ret), std::move(ret_types)};
+//     return table.to_columnar();
+// }
 
 } // new namespace Contest
 
