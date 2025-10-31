@@ -622,11 +622,11 @@ template <typename Key, typename Value>
 size_t CuckooHash<Key, Value>::hash2(const Key &key) const
 {
     if constexpr (std::is_integral_v<Key>) {
-        return fast_mix(static_cast<size_t>(key)) % T2.size();
+        return fast_mix(static_cast<size_t>(key));
     } else if constexpr (std::is_same_v<Key, std::string>) {
-        return fast_hash_string(key) % T2.size();
+        return fast_hash_string(key);
     } else {
-        return std::hash<Key>()(key) % T2.size();
+        return std::hash<Key>()(key);
     }
 }
 
@@ -693,11 +693,11 @@ void CuckooHash<Key, Value>::insert(const Key &key, const Value &value)
 template <typename Key, typename Value>
 typename CuckooHash<Key, Value>::Bucket* CuckooHash<Key, Value>::find(const Key &key)
 {
-    size_t idx1 = hash1(key);
+    size_t idx1 = hash1(key) % T1.size();
     if (T1[idx1].occupied && T1[idx1].key == key) {
         return &T1[idx1];   
     }
-    size_t idx2 = hash2(key);
+    size_t idx2 = hash2(key) % T2.size();
     if (T2[idx2].occupied && T2[idx2].key == key) {
         return &T2[idx2];
     }
