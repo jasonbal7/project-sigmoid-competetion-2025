@@ -92,75 +92,74 @@ void HopscotchHash<Key, Value>::emplace(const Key &key, const Value &value)
     }
 
     size_t mask = table.size() - 1;
-    size_t idx = hash_func(key) & mask;
+    size_t home = hash_func(key) & mask;
+    size_t idx = home;
     Bucket new_bucket;
 
     new_bucket.key = key;
     new_bucket.second = value;
     new_bucket.occupied = true;
 
-    if(table[idx].bitmap_info ^ 0xFFFFFFFF == 0) {
+    if(table[idx].bitmap_info ^ 0xFFFFFFFF == 0) { //all bits are 1, no space in hop distance
         rehash();
     }
 
    // std :: vector<size_t> zero_positions = bitmap_zero_positions(table[idx].bitmap_info);
 
     
-    if (!table[idx].occupied) {         //not occupied put it in the bucket with index idx
-        table[idx] = new_bucket;
-        bitmap_set(table[(idx - new_bucket.hop_distance)& mask].bitmap_info, new_bucket.hop_distance); //update bitmap of the original bucket 
-
-        num_elements++;
+    Bucket* right_bucket = find(key);
+    if (right_bucket != nullptr) {
+        //key already exists, append value
+        right_bucket->second.insert(right_bucket->second.end(), value.begin(), value.end());
         return;
     }
-    else {                              
-        if (table[idx].key == key) {            //key already exists append the value
-            table[idx].second.insert(table[idx].second.end(), value.begin(), value.end());
-            return;
-        }
+                   
 
-        while(!table[idx].occupied) {
-            idx = (idx + 1) & mask;        //move to next empty bucket
-            new_bucket.hop_distance++;
-        }
 
-        while(new_bucket.hop_distance >= HOP_DISTANCE){
-            bool moved =  false;
+    while(table[idx].occupied) {   //move to next empty bucket
+        idx = (idx + 1) & mask;       
+        new_bucket.hop_distance++;
+    }
 
-            for (size_t i = 1; i < HOP_DISTANCE; i++){
+    while(new_bucket.hop_distance >= HOP_DISTANCE){
+        bool moved =  false;
 
-                size_t neighbor_idx = (idx - i) & mask;
-                Bucket &neighbor_bucket = table[neighbor_idx];
+        for (size_t i = HOP_DISTANCE;  i >=0 ; i--){
 
-                if (neighbor_bucket.hop_distance  + i < 32)  {
-                    // Move the neighbor to the empty spot
-                    table[idx] = neighbor_bucket;
-                    // Update the bitmap of the neighbor's original bucket
-                    bitmap_set(table[(neighbor_idx - neighbor_bucket.hop_distance ) & mask].bitmap_info, new_bucket.hop_distance - i);
-                    bitmap_clear(table[(neighbor_idx - neighbor_bucket.hop_distance) & mask].bitmap_info, neighbor_bucket.hop_distance);
-  
-                    table[idx].hop_distance += i;
-                    idx -= i;
-                    new_bucket.hop_distance -= i;
+            size_t neighbor_idx = (idx - i) & mask;
+            Bucket &neighbor_bucket = table[neighbor_idx];
 
-                    moved = true;
-                    break;
-                }
+            if (neighbor_bucket.hop_distance  + i < 32)  {
+                // Move the neighbor to the empty spot
+                table[idx] = neighbor_bucket;
+                size_t neighbor_home = hash_func(neighbor_bucket.key) & mask;
+                // Update the bitmap of the neighbor's original bucket
+                bitmap_set(table[neighbor_home].bitmap_info, neighbor_bucket.hop_distance + i);
+                bitmap_clear(table[neighbor_home].bitmap_info, neighbor_bucket.hop_distance);
 
-            }
-            if (!moved) {
-                rehash();
+                table[idx].hop_distance += i;
+                idx -= i;
+                new_bucket.hop_distance -= i;
+
+                moved = true;
                 break;
             }
 
         }
-        table[idx] = new_bucket;
-        bitmap_set(table[(idx - new_bucket.hop_distance) & mask].bitmap_info, new_bucket.hop_distance); //update bitmap of the original bucket
 
-        num_elements++;
-        return;
+        if (!moved) {
+            rehash();
+            emplace(key, value);
+            return;
         }
-        
+
+    }
+    // Place the new bucket in the found position
+    table[idx] = new_bucket;
+    bitmap_set(table[home].bitmap_info, new_bucket.hop_distance); //update bitmap of the original bucket
+
+    num_elements++;
+    return;
 }
 
 
