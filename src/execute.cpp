@@ -3,6 +3,7 @@
 #include <table.h>
 #include <hash_robin.h>
 #include <hash_cuckoo.h>
+#include <hash_hopscotch.h>
 
 namespace Contest {
 
@@ -21,8 +22,9 @@ struct JoinAlgorithm {
     template <class T>
     auto run() {
         namespace views = ranges::views;
-        CuckooHash<T, std::vector<size_t>> hash_table;
+        //CuckooHash<T, std::vector<size_t>> hash_table;
         //RobinHoodHash<T, std::vector<size_t>> hash_table;
+        HopscotchHash<T, std::vector<size_t>> hash_table;
         //std::unordered_map<T, std::vector<size_t>> hash_table;
         if (build_left) {
             for (auto&& [idx, record]: left | views::enumerate) {
