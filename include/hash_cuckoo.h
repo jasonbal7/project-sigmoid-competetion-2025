@@ -2,7 +2,7 @@
 #include <vector>  
 #include <cstddef>
 #include <algorithm>
-#include "hashes.h"
+#include <hashes.h>
 
 template <typename Key, typename Value>
 class CuckooHash {
@@ -36,21 +36,13 @@ class CuckooHash {
 template <typename Key, typename Value>
 size_t CuckooHash<Key, Value>::hash1(const Key &key) const
 {
-    return std::hash<Key>()(key);
+    return fast_hash(key);
 }
 
 template <typename Key, typename Value>
 size_t CuckooHash<Key, Value>::hash2(const Key &key) const
 {
-    if constexpr (std::is_integral_v<Key>) {
-        return fast_mix(static_cast<size_t>(key));
-    }
-    else if constexpr (std::is_same_v<Key, std::string>) {
-        return fast_hash_string(key);
-    }
-    else {
-        return std::hash<Key>()(key);
-    }
+    return std::hash<Key>()(key);
 }
 
 template <typename Key, typename Value> 

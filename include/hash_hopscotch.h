@@ -3,9 +3,9 @@
 #include <cstddef>
 #include <algorithm>
 #include <cstdint>
+#include <hashes.h>
 
 // false 2a 2b  2d 3c 
-
 using Bitmap = uint32_t;
 
 // check if bit at pos is 1
@@ -84,7 +84,7 @@ template <typename Key, typename Value>
 template <typename Key, typename Value>
 size_t HopscotchHash<Key, Value>::hash_func(const Key &key) const 
 {
-    return std::hash<Key>()(key) % table.size();
+    return fast_hash(key);
 }
 
 template <typename Key, typename Value>

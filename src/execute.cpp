@@ -23,8 +23,8 @@ struct JoinAlgorithm {
     auto run() {
         namespace views = ranges::views;
         //CuckooHash<T, std::vector<size_t>> hash_table;
-        //RobinHoodHash<T, std::vector<size_t>> hash_table;
-        HopscotchHash<T, std::vector<size_t>> hash_table;
+        RobinHoodHash<T, std::vector<size_t>> hash_table;
+        //HopscotchHash<T, std::vector<size_t>> hash_table;
         //std::unordered_map<T, std::vector<size_t>> hash_table;
         if (build_left) {
             for (auto&& [idx, record]: left | views::enumerate) {
