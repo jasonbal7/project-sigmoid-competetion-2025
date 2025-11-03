@@ -26,20 +26,21 @@ inline void bitmap_toggle(Bitmap& b, int pos) {
 }
 
 //return positions of bits set to 1
-std::vector<int> bitmap_one_positions(Bitmap b) {
-    std::vector<int> pos;
+std::vector<size_t> bitmap_one_positions(Bitmap b) {
+    std::vector<size_t> pos;
 
-    for (int i = 0; i < 32; i++)
+    for (size_t i = 0; i < 32; i++)
         if ((b >> i) & 1ULL)
             pos.push_back(i);
 
     return pos;
 }
-//return positions of bits set to 0
-std::vector<int> bitmap_zero_positions(Bitmap b) {
-    std::vector<int> pos;
 
-    for (int i = 0; i < 32; i++)
+//return positions of bits set to 0
+std::vector<size_t> bitmap_zero_positions(Bitmap b) {
+    std::vector<size_t> pos;
+
+    for (size_t i = 0; i < 32; i++)
         if (!((b >> i) & 1ULL))
             pos.push_back(i);
 
@@ -93,9 +94,9 @@ void HopscotchHash<Key, Value>::emplace(const Key &key, const Value &value)
         rehash();
     }
 
-    int mask = table.size() - 1;
-    int home = hash_func(key) & mask;
-    int idx = home;
+    size_t mask = table.size() - 1;
+    size_t home = hash_func(key) & mask;
+    size_t idx = home;
     Bucket new_bucket;
 
     new_bucket.key = key;
@@ -117,11 +118,6 @@ void HopscotchHash<Key, Value>::emplace(const Key &key, const Value &value)
     }
    // std :: vector<size_t> zero_positions = bitmap_zero_positions(table[idx].bitmap_info);
 
-    
-
-                   
-
-
     while(table[idx].occupied) {   //move to next empty bucket
         idx = (idx + 1) & mask;       
         new_bucket.hop_distance++;
@@ -135,18 +131,20 @@ void HopscotchHash<Key, Value>::emplace(const Key &key, const Value &value)
             int neighbor_idx = (idx - i) & mask;
             Bucket &neighbor_bucket = table[neighbor_idx];
 
-            if (neighbor_bucket.hop_distance  + i < 32)  {
+            if (neighbor_bucket.hop_distance  + i < HOP_DISTANCE) { 
                 // Move the neighbor to the empty spot
-                table[idx] = neighbor_bucket;
-                int  neighbor_home = hash_func(neighbor_bucket.key) & mask;
+                table[idx].occupied = true;
+                table[idx].key = neighbor_bucket.key;
+                table[idx].second = neighbor_bucket.second;
+                table[idx].hop_distance = neighbor_bucket.hop_distance + i;
+
+                size_t neighbor_home = hash_func(neighbor_bucket.key) & mask;
                 // Update the bitmap of the neighbor's original bucket
                 bitmap_set(table[neighbor_home].bitmap_info, neighbor_bucket.hop_distance + i);
                 bitmap_clear(table[neighbor_home].bitmap_info, neighbor_bucket.hop_distance);
 
                 neighbor_bucket.occupied = false;
                 neighbor_bucket.hop_distance = 0;   
-
-                table[idx].hop_distance += i;
                 new_bucket.hop_distance -= i;
 
                 idx = (idx - i) & mask;
@@ -164,7 +162,12 @@ void HopscotchHash<Key, Value>::emplace(const Key &key, const Value &value)
 
     }
     // Place the new bucket in the found position
-    table[idx] = new_bucket;
+    table[idx].key = new_bucket.key;
+    table[idx].second = new_bucket.second;
+    table[idx].hop_distance = new_bucket.hop_distance;
+    table[idx].occupied = true;
+
+
     bitmap_set(table[home].bitmap_info, new_bucket.hop_distance); //update bitmap of the original bucket
 
     num_elements++;
@@ -175,17 +178,17 @@ void HopscotchHash<Key, Value>::emplace(const Key &key, const Value &value)
 template <typename Key, typename Value>
 typename HopscotchHash<Key, Value>::Bucket* HopscotchHash<Key, Value>::find(const Key &key)
 {
-    int mask = table.size() - 1;
-    int idx = hash_func(key) & mask;
+    size_t mask = table.size() - 1;
+    size_t idx = hash_func(key) & mask;
     int i = 0;
-    std ::vector<int> one_positions = bitmap_one_positions(table[idx].bitmap_info);
+    std ::vector<size_t> one_positions = bitmap_one_positions(table[idx].bitmap_info);
 
     if (table[idx].key == key && table[idx].occupied) {
         return &table[idx];
     }
 
     while (i < one_positions.size()) {
-        int pos = (one_positions[i] + idx) & mask;
+        size_t pos = (one_positions[i] + idx) & mask;
         Bucket &bucket = table[pos];
 
         if (bucket.key == key) {
