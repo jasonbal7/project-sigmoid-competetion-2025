@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <algorithm>
 #include <hashes.h>
+#include <iostream>
 
 template <typename Key, typename Value>
 
@@ -19,10 +20,12 @@ template <typename Key, typename Value>
 
             std::vector <Bucket> table;  
             size_t num_elements;
-            static constexpr double MAX_LOAD_FACTOR = 0.8;
+            static constexpr double MAX_LOAD_FACTOR = 0.6;
             
             public: 
-                RobinHoodHash(size_t initial_capacity = 64): table(initial_capacity), num_elements(0) {}
+                RobinHoodHash(size_t initial_capacity = 64): table(initial_capacity), num_elements(0) {
+                    //std::cout << "Initialized table with capacity: " << table.size() << std::endl;
+                }
 
                 Bucket* find(const Key& key);
                 Bucket* end() { return nullptr; }
@@ -46,36 +49,37 @@ void RobinHoodHash<Key, Value>::emplace(const Key &key, const Value &value)
 
     size_t mask = table.size() - 1;
     size_t idx = hash_func(key) & mask;
-    size_t psl = 0;
+    size_t current_psl = 0;
 
     Key k = key;
     Value v = value;
-    size_t current_psl = psl;
 
     while (true) {
-        if (!table[idx].occupied) {         //not occupied put it in the bucket with index idx
-            table[idx].key = k;
-            table[idx].second = v;
-            table[idx].psl = current_psl;
-            table[idx].occupied = true;
-            num_elements++;
+        Bucket &bucket = table[idx];
+
+        if (!bucket.occupied) {         //not occupied put it in the bucket with index idx
+            bucket.key = std::move(k);
+            bucket.second = std::move(v);
+            bucket.psl = current_psl;
+            bucket.occupied = true;
+            ++num_elements;
             return;
         }
         else {                                      //insert (5, [3]) into occupied bucket
-            if (table[idx].key == key) {            //key already exists append the value (5, [1,2]) -> (5, [1,2,3])
-                table[idx].second.insert(table[idx].second.end(), value.begin(), value.end());
+            if (bucket.key == key) {                //key already exists append the value (5, [1,2]) -> (5, [1,2,3])
+                bucket.second.insert(bucket.second.end(), value.begin(), value.end());
                 return;
             }
 
-            if (table[idx].psl < current_psl) {      //check psl and "robin hood" swap
-                std::swap(table[idx].key, k);
-                std::swap(table[idx].second, v);
-                std::swap(table[idx].psl, current_psl);
+            if (bucket.psl < current_psl) {      //check psl and "robin hood" swap
+                std::swap(bucket.key, k);
+                std::swap(bucket.second, v);
+                std::swap(bucket.psl, current_psl);
             }
         }
 
         idx = (idx + 1) & mask;        //move to next bucket
-        current_psl++;
+        ++current_psl;
     }
 }
 
@@ -87,17 +91,18 @@ typename RobinHoodHash<Key, Value>::Bucket* RobinHoodHash<Key, Value>::find(cons
     size_t current_psl = 0;
    
     while (true) {
+        Bucket& bucket = table[idx];
 
-        if (!table[idx].occupied || current_psl > table[idx].psl) {   //if bucket not occupied or current psl greater than bucket psl key not found
+        if (!bucket.occupied || current_psl > bucket.psl) {   //if bucket not occupied or current psl greater than bucket psl key not found
             return nullptr;
         }
 
-        if (table[idx].key == key) {
-            return &table[idx];
+        if (bucket.key == key) {
+            return &bucket;
         }
 
         idx = (idx + 1) & mask;
-        current_psl++;  
+        ++current_psl;
     }
 }
 
@@ -114,4 +119,18 @@ void RobinHoodHash<Key, Value>::rehash()
             emplace(bucket.key, bucket.second);
         }
     }
+}
+
+
+inline size_t next_power_of_two(size_t n) 
+{
+    if (n == 0) return 1;
+    n--;
+    n |= n >> 1;
+    n |= n >> 2;
+    n |= n >> 4;
+    n |= n >> 8;
+    n |= n >> 16;
+    n |= n >> 32;
+    return n + 1;
 }

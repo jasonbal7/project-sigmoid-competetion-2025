@@ -42,7 +42,7 @@ size_t CuckooHash<Key, Value>::hash1(const Key &key) const
 template <typename Key, typename Value>
 size_t CuckooHash<Key, Value>::hash2(const Key &key) const
 {
-    return std::hash<Key>()(key);
+    return fast_hash3(key);
 }
 
 template <typename Key, typename Value> 
@@ -53,52 +53,52 @@ void CuckooHash<Key, Value>::emplace(const Key &key, const Value &value)
     }
 
     Key k = key;
-    Value s = value;
+    Value v = value;
 
-    for (int i = 0; i < CYCLE_LIMIT; ++i) {
+    for (int i = 0; i < num_elements + 1; ++i) {
 
         size_t mask1 = T1.size() - 1;
         size_t idx1 = hash1(k) & mask1;
-        if (!T1[idx1].occupied) {
-            T1[idx1].key = k;
-            T1[idx1].second = s;
-            T1[idx1].occupied = true;
-            num_elements++;
+        Bucket &b1 = T1[idx1];
+
+        if (!b1.occupied) {
+            b1.key = std::move(k);
+            b1.second = std::move(v);
+            b1.occupied = true;
+            ++num_elements;
             return;
         } 
-        else if (T1[idx1].key == k) {
-            if constexpr (std::is_same_v<Value, std::vector<size_t>>) {
-                T1[idx1].second.insert(T1[idx1].second.end(), s.begin(), s.end());
-            } else {
-                T1[idx1].second = s;
-            }
+        else if (b1.key == k) {
+            b1.second = std::move(v);
             return;
         } 
         else {
-            std::swap(k, T1[idx1].key);
-            std::swap(s, T1[idx1].second);
+            std::swap(k, b1.key);
+            std::swap(v, b1.second);
         }
 
         size_t mask2 = T2.size() - 1;
         size_t idx2 = hash2(k) & mask2;
-        if (!T2[idx2].occupied) {
-            T2[idx2].key = k;
-            T2[idx2].second = s;
-            T2[idx2].occupied = true;
+        Bucket &b2 = T2[idx2];
+        
+        if (!b2.occupied) {
+            b2.key = std::move(k);
+            b2.second = std::move(v);
+            b2.occupied = true;
             num_elements++;
             return;
         } 
-        else if (T2[idx2].key == k) {
-            T2[idx2].second.insert(T2[idx2].second.end(), s.begin(), s.end());
+        else if (b2.key == k) {
+            b2.second = std::move(v);
             return;
         } 
         else {
-            std::swap(k, T2[idx2].key);
-            std::swap(s, T2[idx2].second);
+            std::swap(k, b2.key);
+            std::swap(v, b2.second);
         }
     }
     rehash();
-    emplace(k, s);
+    emplace(k, v);
 }
 
 
@@ -107,11 +107,14 @@ typename CuckooHash<Key, Value>::Bucket* CuckooHash<Key, Value>::find(const Key 
 {
     size_t mask1 = T1.size() - 1;
     size_t idx1 = hash1(key) & mask1;
+
     if (T1[idx1].occupied && T1[idx1].key == key) {
         return &T1[idx1];   
     }
+
     size_t mask2 = T2.size() - 1;
     size_t idx2 = hash2(key) & mask2;
+
     if (T2[idx2].occupied && T2[idx2].key == key) {
         return &T2[idx2];
     }
