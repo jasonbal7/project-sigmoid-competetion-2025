@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <hashes.h>
-
+#include <iostream>
 // false 2a 2b  2d 3c 
 using Bitmap = uint32_t;
 
@@ -59,7 +59,7 @@ template <typename Key, typename Value>
                 Bitmap bitmap_info; 
                 int32_t hop_distance;
                 bool occupied;
-
+                
                 Bucket(): bitmap_info(0), occupied(false), hop_distance(0)  {}
             };
 
@@ -67,11 +67,10 @@ template <typename Key, typename Value>
             size_t num_elements;
 
             static constexpr size_t HOP_DISTANCE = 32;
-            static constexpr double MAX_LOAD_FACTOR = 0.7;
+            static constexpr double MAX_LOAD_FACTOR = 0.6;
             
             public: 
                 HopscotchHash(size_t initial_capacity = 64): table(initial_capacity), num_elements(0) {}
-
                 Bucket* find(const Key& key);
                 Bucket* end() { return nullptr; }
 
@@ -106,7 +105,7 @@ void HopscotchHash<Key, Value>::emplace(const Key &key, const Value &value)
     Bucket* exist_bucket = find(key);
     if (exist_bucket != nullptr) {
         //key already exists, append value
-        exist_bucket->second.insert(exist_bucket->second.end(), value.begin(), value.end());
+        exist_bucket->second = value;
         return;
     }
 
@@ -138,7 +137,7 @@ void HopscotchHash<Key, Value>::emplace(const Key &key, const Value &value)
                 table[idx].second = neighbor_bucket.second;
                 table[idx].hop_distance = neighbor_bucket.hop_distance + i;
 
-                size_t neighbor_home = hash_func(neighbor_bucket.key) & mask;
+                size_t neighbor_home = (neighbor_idx - neighbor_bucket.hop_distance) & mask;
                 // Update the bitmap of the neighbor's original bucket
                 bitmap_set(table[neighbor_home].bitmap_info, neighbor_bucket.hop_distance + i);
                 bitmap_clear(table[neighbor_home].bitmap_info, neighbor_bucket.hop_distance);
@@ -181,20 +180,18 @@ typename HopscotchHash<Key, Value>::Bucket* HopscotchHash<Key, Value>::find(cons
     size_t mask = table.size() - 1;
     size_t idx = hash_func(key) & mask;
     int i = 0;
-    std ::vector<size_t> one_positions = bitmap_one_positions(table[idx].bitmap_info);
 
     if (table[idx].key == key && table[idx].occupied) {
         return &table[idx];
     }
 
-    while (i < one_positions.size()) {
-        size_t pos = (one_positions[i] + idx) & mask;
-        Bucket &bucket = table[pos];
-
-        if (bucket.key == key) {
-            return &bucket;
-        }
-        i++;
+    uint32_t bm = table[idx].bitmap_info;
+    while (bm) {
+        unsigned off = __builtin_ctz(bm); // index of lowest 1 bit [0..31]
+        size_t pos = (idx + off) & mask;
+        Bucket &b = table[pos];
+        if (b.occupied && b.key == key) return &b;
+        bm &= (bm - 1); // clear that lowest 1 bit
     }
     return nullptr;
 }
