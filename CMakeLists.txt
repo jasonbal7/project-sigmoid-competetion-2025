@@ -88,7 +88,7 @@ endif()
 
 # Targets
 add_executable(run ${SIGMODPC_SRC} tests/read_sql.cpp)
-add_executable(unit_tests ${SIGMODPC_SRC} tests/unit_tests.cpp tests/test_cuckoo.cpp)
+add_executable(unit_tests ${SIGMODPC_SRC} tests/unit_tests.cpp)
 add_executable(build_database tests/build_database.cpp)
 
 # For all executables
@@ -119,5 +119,22 @@ target_include_directories(build_database PRIVATE include)
 target_include_directories(unit_tests PRIVATE include)
 
 
+add_executable(test_cuckoo tests/test_cuckoo.cpp ${SIGMODPC_SRC})
+target_link_libraries(test_cuckoo PRIVATE re2 range-v3 fmt Catch2::Catch2WithMain)
+target_include_directories(test_cuckoo PRIVATE include)
+
+# add_executable(test_robinhood tests/test_robinhood.cpp ${SIGMODPC_SRC})
+# target_link_libraries(test_robinhood PRIVATE re2 range-v3 fmt Catch2::Catch2WithMain)
+# target_include_directories(test_robinhood PRIVATE include)
+
+# add_executable(test_hopscotch tests/test_hopscotch.cpp ${SIGMODPC_SRC})
+# target_link_libraries(test_hopscotch PRIVATE re2 range-v3 fmt Catch2::Catch2WithMain)
+# target_include_directories(test_hopscotch PRIVATE include)
 
 
+add_custom_target(tests
+    DEPENDS 
+        unit_tests 
+        test_cuckoo 
+    COMMENT "Fast build target: builds main executables and all test executables"
+)

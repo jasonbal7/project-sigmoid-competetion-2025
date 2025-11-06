@@ -42,7 +42,7 @@ size_t CuckooHash<Key, Value>::hash1(const Key &key) const
 template <typename Key, typename Value>
 size_t CuckooHash<Key, Value>::hash2(const Key &key) const
 {
-    return fast_hash3(key);
+    return fast_hash2(key);
 }
 
 template <typename Key, typename Value> 
