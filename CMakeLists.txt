@@ -123,9 +123,9 @@ add_executable(test_cuckoo tests/test_cuckoo.cpp ${SIGMODPC_SRC})
 target_link_libraries(test_cuckoo PRIVATE re2 range-v3 fmt Catch2::Catch2WithMain)
 target_include_directories(test_cuckoo PRIVATE include)
 
-# add_executable(test_robinhood tests/test_robinhood.cpp ${SIGMODPC_SRC})
-# target_link_libraries(test_robinhood PRIVATE re2 range-v3 fmt Catch2::Catch2WithMain)
-# target_include_directories(test_robinhood PRIVATE include)
+add_executable(test_robin tests/test_robin.cpp ${SIGMODPC_SRC})
+target_link_libraries(test_robin PRIVATE re2 range-v3 fmt Catch2::Catch2WithMain)
+target_include_directories(test_robin PRIVATE include)
 
 # add_executable(test_hopscotch tests/test_hopscotch.cpp ${SIGMODPC_SRC})
 # target_link_libraries(test_hopscotch PRIVATE re2 range-v3 fmt Catch2::Catch2WithMain)
@@ -136,5 +136,6 @@ add_custom_target(tests
     DEPENDS 
         unit_tests 
         test_cuckoo 
+        test_robin
     COMMENT "Fast build target: builds main executables and all test executables"
 )

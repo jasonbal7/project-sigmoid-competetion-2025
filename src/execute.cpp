@@ -27,10 +27,10 @@ struct JoinAlgorithm {
         //std::cout << "Expected: " << expected 
         //  << "  Initial capacity (next_power_of_two(expected/0.6)): " 
         //  << capacity << std::endl;
-        //CuckooHash<T, std::vector<size_t>> hash_table;s
-        //RobinHoodHash<T, std::vector<size_t>> hash_table;
-        HopscotchHash<T, std::vector<size_t>> hash_table(capacity);
-       // std::unordered_map<T, std::vector<size_t>> hash_table;
+        CuckooHash<T, std::vector<size_t>> hash_table(capacity);
+        //RobinHoodHash<T, std::vector<size_t>> hash_table(capacity);
+        //HopscotchHash<T, std::vector<size_t>> hash_table(capacity);
+        //std::unordered_map<T, std::vector<size_t>> hash_table;
         if (build_left) {
             for (auto&& [idx, record]: left | views::enumerate) {
                 std::visit(

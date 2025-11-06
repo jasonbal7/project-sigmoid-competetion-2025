@@ -4,6 +4,12 @@
 #include <hash_cuckoo.h>
 
 
+static std::vector<size_t> vec(std::initializer_list<size_t> v)     //helper function to create vectors
+{
+    return std::vector<size_t>(v); 
+}
+
+
 TEST_CASE("CuckooHash basic insert and find", "[cuckoo]") 
 {
     CuckooHash<int, std::string> hash_table;
@@ -15,17 +21,6 @@ TEST_CASE("CuckooHash basic insert and find", "[cuckoo]")
     auto* bucket = hash_table.find(2);
     REQUIRE(bucket != nullptr);
     REQUIRE(bucket->second == "two");
-}
-
-TEST_CASE("CuckooHash overwrite existing key", "[cuckoo]") 
-{
-    CuckooHash<int, std::string> hash_table;
-    hash_table.emplace(1, "first");
-    hash_table.emplace(1, "second");
-
-    auto* bucket = hash_table.find(1);
-    REQUIRE(bucket != nullptr);
-    REQUIRE(bucket->second == "second");
 }
 
 TEST_CASE("CuckooHash rehashes correctly", "[cuckoo]") 
@@ -104,14 +99,29 @@ TEST_CASE("CuckooHash insert and find single element", "[cuckoo][edge]")
 }
 
 
-//TESTS FOR ALL DATA TYPES USED IN PROJECT
-static std::vector<size_t> vec(std::initializer_list<size_t> v)     //helper function to create vectors
+TEST_CASE("CuckooHash merges duplicate keys in same bucket", "[cuckoo][duplicates]") 
 {
-    return std::vector<size_t>(v); 
+    CuckooHash<int, std::vector<size_t>> hash_table;
+
+    hash_table.emplace(10, {0});
+    hash_table.emplace(21, {1});
+
+    hash_table.emplace(10, {2});
+
+    auto* bucket = hash_table.find(10);
+    REQUIRE(bucket != nullptr);
+
+    REQUIRE(bucket->second.size() == 2);
+    REQUIRE(bucket->second[0] == 0);
+    REQUIRE(bucket->second[1] == 2);
+
+    auto* bucket2 = hash_table.find(21);
+    REQUIRE(bucket2 != nullptr);
+    REQUIRE(bucket2->second[0] == 1);
 }
 
+
 //int 32 test
-//
 TEST_CASE("CuckooHash<int32_t, vector<size_t>> basic insert/find", "[cuckoo][int32]") {
     CuckooHash<int32_t, std::vector<size_t>> hash_table;
 
@@ -127,15 +137,13 @@ TEST_CASE("CuckooHash<int32_t, vector<size_t>> basic insert/find", "[cuckoo][int
 //
 //int 64 test
 //
-TEST_CASE("CuckooHash<int64_t, vector<size_t>> overwrite and find", "[cuckoo][int64]") {
+TEST_CASE("CuckooHash<int64_t, vector<size_t>> insert and find", "[cuckoo][int64]") {
     CuckooHash<int64_t, std::vector<size_t>> hash_table;
 
     hash_table.emplace(10000000000LL, vec({10}));
-    hash_table.emplace(10000000000LL, vec({99, 100}));  // overwrite existing key
-
     auto* bucket = hash_table.find(10000000000LL);
     REQUIRE(bucket != nullptr);
-    REQUIRE(bucket->second == vec({99, 100}));
+    REQUIRE(bucket->second == vec({10}));
 }
 
 //

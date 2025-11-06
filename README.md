@@ -179,3 +179,6 @@ cmake --build build -- -j $(nproc) fast
 ```
 
 Code is compiled with Clang 18.
+
+
+cmake --build build -- -j$(nproc) tests

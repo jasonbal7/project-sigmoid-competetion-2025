@@ -69,7 +69,7 @@ void CuckooHash<Key, Value>::emplace(const Key &key, const Value &value)
             return;
         } 
         else if (b1.key == k) {
-            b1.second = std::move(v);
+            b1.second.insert(b1.second.end(), v.begin(), v.end());
             return;
         } 
         else {
@@ -89,7 +89,7 @@ void CuckooHash<Key, Value>::emplace(const Key &key, const Value &value)
             return;
         } 
         else if (b2.key == k) {
-            b2.second = std::move(v);
+            b2.second.insert(b2.second.end(), v.begin(), v.end());
             return;
         } 
         else {
