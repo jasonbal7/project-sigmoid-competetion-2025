@@ -20,13 +20,11 @@ template <typename Key, typename Value>
 
             std::vector <Bucket> table;  
             size_t num_elements;
-            static constexpr double MAX_LOAD_FACTOR = 0.6;
+            size_t mask;
+            static constexpr double MAX_LOAD_FACTOR = 0.7;
             
             public: 
-                RobinHoodHash(size_t initial_capacity = 64): table(initial_capacity), num_elements(0) {
-                    //std::cout << "Initialized table with capacity: " << table.size() << std::endl;
-                }
-
+                RobinHoodHash(size_t initial_capacity = 64): table(initial_capacity), num_elements(0), mask(initial_capacity - 1) {}
                 Bucket* find(const Key& key);
                 Bucket* end() { return nullptr; }
                 void emplace(const Key &key, const Value &value);
@@ -47,7 +45,6 @@ void RobinHoodHash<Key, Value>::emplace(const Key &key, const Value &value)
         rehash();
     }
 
-    size_t mask = table.size() - 1;
     size_t idx = hash_func(key) & mask;
     size_t current_psl = 0;
 
@@ -58,7 +55,7 @@ void RobinHoodHash<Key, Value>::emplace(const Key &key, const Value &value)
         Bucket &bucket = table[idx];
 
         if (!bucket.occupied) {         //not occupied put it in the bucket with index idx
-            bucket.key = std::move(k);
+            bucket.key = k;
             bucket.second = std::move(v);
             bucket.psl = current_psl;
             bucket.occupied = true;
@@ -67,7 +64,7 @@ void RobinHoodHash<Key, Value>::emplace(const Key &key, const Value &value)
         }
         else {                                      //insert (5, [3]) into occupied bucket
             if (bucket.key == key) {                //key already exists append the value (5, [1,2]) -> (5, [1,2,3])
-                bucket.second.insert(bucket.second.end(), value.begin(), value.end());
+                bucket.second = std::move(value);
                 return;
             }
 
@@ -86,8 +83,7 @@ void RobinHoodHash<Key, Value>::emplace(const Key &key, const Value &value)
 template <typename Key, typename Value>
 typename RobinHoodHash<Key, Value>::Bucket* RobinHoodHash<Key, Value>::find(const Key &key)
 {
-    size_t mask = table.size() - 1;
-    size_t idx = hash_func(key) & mask;
+    size_t idx = fast_hash(key) & mask;
     size_t current_psl = 0;
    
     while (true) {
@@ -113,24 +109,11 @@ void RobinHoodHash<Key, Value>::rehash()
     std::vector <Bucket> old_table = std::move(table);
     table.assign(old_table.size() * 2, Bucket());
     num_elements = 0;
+    mask = table.size() - 1;
 
     for (auto &bucket: old_table) {
         if (bucket.occupied) {
             emplace(bucket.key, bucket.second);
         }
     }
-}
-
-
-inline size_t next_power_of_two(size_t n) 
-{
-    if (n == 0) return 1;
-    n--;
-    n |= n >> 1;
-    n |= n >> 2;
-    n |= n >> 4;
-    n |= n >> 8;
-    n |= n >> 16;
-    n |= n >> 32;
-    return n + 1;
 }

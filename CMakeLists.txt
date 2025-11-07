@@ -137,5 +137,6 @@ add_custom_target(tests
         unit_tests 
         test_cuckoo 
         test_robin
+        #test_hopscotch
     COMMENT "Fast build target: builds main executables and all test executables"
 )

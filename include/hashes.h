@@ -6,6 +6,19 @@
 #include <type_traits>
 #include <limits>
 
+inline size_t next_power_of_two(size_t n) 
+{
+    if (n == 0) return 1;
+    n--;
+    n |= n >> 1;
+    n |= n >> 2;
+    n |= n >> 4;
+    n |= n >> 8;
+    n |= n >> 16;
+    n |= n >> 32;
+    return n + 1;
+}
+
 inline size_t fast_hash_int(size_t x) 
 {
     x ^= x >> 30;
@@ -95,73 +108,50 @@ inline size_t fast_hash2(const Key& key)
 }
 
 
-//third hash functions for testing
-inline size_t fast_hash3_int32(int32_t arg) 
+inline size_t fast_hash3_int(size_t x)
 {
-    uint32_t a = static_cast<uint32_t>(arg);
-    a = (a + 0x7ed55d16) + (a << 12);
-    a = (a ^ 0xc761c23c) ^ (a >> 19);
-    a = (a + 0x165667b1) + (a << 5);
-    a = (a + 0xd3a2646c) ^ (a << 9);
-    a = (a + 0xfd7046c5) + (a << 3);
-    a = (a ^ 0xb55a4f09) ^ (a >> 16);
-    return static_cast<size_t>(a);
+    x = (x ^ 0x2bd7a6a6efc8a3b1ULL) * 0x4f1bbcdcbfa54011ULL;
+    x ^= (x >> 27);
+    x *= 0x3c79ac492ba7b653ULL;
+    x ^= (x >> 33);
+    return x;
 }
 
-inline size_t fast_hash3_int64(int64_t arg) 
-{
-    uint64_t key = static_cast<uint64_t>(arg);
-    key = (~key) + (key << 21);
-    key = key ^ (key >> 24);
-    key = (key + (key << 3)) + (key << 8);
-    key = key ^ (key >> 14);
-    key = (key + (key << 2)) + (key << 4);
-    key = key ^ (key >> 28);
-    key = key + (key << 31);
-    return static_cast<size_t>(key);
-}
 
-inline size_t fast_hash3_double(double arg) 
+inline size_t fast_hash3_double(double d)
 {
     uint64_t bits;
-    std::memcpy(&bits, &arg, sizeof(arg));
-    return fast_hash3_int64(static_cast<int64_t>(bits));
+    std::memcpy(&bits, &d, sizeof(bits));
+    if (bits == 0x8000000000000000ULL) bits = 0; // normalize -0.0
+    return fast_hash2_int(bits);
 }
 
-inline size_t fast_hash3_pointer(const void* ptr) 
+inline size_t fast_hash3_string(const std::string& s)
 {
-    uint64_t bits = reinterpret_cast<uint64_t>(ptr);
-    return fast_hash3_int64(static_cast<int64_t>(bits));
-}
+    size_t hash = 0x4f1bbcdcbfa54011ULL; // seed
 
-inline size_t fast_hash3_string(const std::string& arg) 
-{
-    uint32_t hash = 5381;
-    for (char c : arg) {
-        hash = (hash << 5) + hash + static_cast<uint32_t>(c); 
+    for (unsigned char c : s) {
+        hash ^= (size_t)c * 0x3c79ac492ba7b653ULL;
+        hash = (hash << 23) | (hash >> 41);
+        hash *= 0x1c69b3f74ac4ae35ULL;
     }
-    return static_cast<size_t>(hash);
+    return fast_hash2_int(hash);
 }
 
-
-template <typename T>
-inline size_t fast_hash3(const T& arg) {
-    if constexpr (std::is_same_v<T, int32_t>) {
-        return fast_hash3_int32(arg);
-    } 
-    else if constexpr (std::is_same_v<T, int64_t>) {
-        return fast_hash3_int64(arg);
-    } 
-    else if constexpr (std::is_same_v<T, double>) {
-        return fast_hash3_double(arg);
-    } 
-    else if constexpr (std::is_pointer_v<T>) {
-        return fast_hash3_pointer(arg);
-    } 
-    else if constexpr (std::is_same_v<T, std::string>) {
-        return fast_hash3_string(arg);
-    } 
+template <typename Key>
+inline size_t fast_hash3(const Key& key)
+{
+    if constexpr (std::is_integral_v<Key>) {
+        return fast_hash3_int(static_cast<size_t>(key));
+    }
+    else if constexpr (std::is_same_v<Key, double>) {
+        return fast_hash3_double(key);
+    }
+    else if constexpr (std::is_same_v<Key, std::string>) {
+        return fast_hash3_string(key);
+    }
     else {
-        return std::hash<T>{}(arg); 
+        return std::hash<Key>{}(key);
     }
 }
+

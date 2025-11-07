@@ -4,6 +4,7 @@
 #include <hash_robin.h>
 #include <hash_cuckoo.h>
 #include <hash_hopscotch.h>
+#include <hashes.h>
 
 namespace Contest {
 
@@ -17,18 +18,18 @@ struct JoinAlgorithm {
     ExecuteResult&                                   right;
     ExecuteResult&                                   results;
     size_t                                           left_col, right_col;
-    const std::vector<std::tuple<size_t, DataType>>& output_attrs;
+    const std::vector<std::tuple<size_t, DataType>>& output_attrs; 
 
     template <class T>
     auto run() {
         namespace views = ranges::views;
         size_t expected = build_left ? left.size() : right.size();
         size_t capacity = next_power_of_two(static_cast<size_t>(expected / 0.6));
-        //std::cout << "Expected: " << expected 
+        // std::cout << "Expected: " << expected 
         //  << "  Initial capacity (next_power_of_two(expected/0.6)): " 
-        //  << capacity << std::endl;
-        CuckooHash<T, std::vector<size_t>> hash_table(capacity);
-        //RobinHoodHash<T, std::vector<size_t>> hash_table(capacity);
+        //   << capacity << std::endl;
+        CuckooHash<T, std::vector<size_t>> hash_table;
+        //RobinHoodHash<T, std::vector<size_t>> hash_table;
         //HopscotchHash<T, std::vector<size_t>> hash_table(capacity);
         //std::unordered_map<T, std::vector<size_t>> hash_table;
         if (build_left) {
