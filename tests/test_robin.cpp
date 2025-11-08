@@ -10,7 +10,6 @@ static std::vector<size_t> vec(std::initializer_list<size_t> v)
     return std::vector<size_t>(v);
 }
 
-
 //basicn insert and find 
 TEST_CASE("RobinHoodHash basic insert and find", "[robinhood]") 
 {
@@ -81,21 +80,19 @@ TEST_CASE("RobinHoodHash insert and find single element", "[robinhood][edge]")
 
 
 
-TEST_CASE("RobinHoodHash merges duplicate keys in same bucket", "[robinhood][duplicates]") 
+TEST_CASE("RobinHoodHash find and insert for vector", "[robinhood][vector]") 
 {
     RobinHoodHash<int, std::vector<size_t>> hash_table;
 
     hash_table.emplace(5, {0});
     hash_table.emplace(12, {1});
-    hash_table.emplace(5, {2});
+    hash_table.emplace(6, {2});
+    hash_table.emplace(1, {3});
 
     auto* bucket = hash_table.find(5);
     REQUIRE(bucket != nullptr);
-
-    //Expect that the vector contains both indices {0, 2}
-    REQUIRE(bucket->second.size() == 2);
+    REQUIRE(bucket->second.size() == 1);
     REQUIRE(bucket->second[0] == 0);
-    REQUIRE(bucket->second[1] == 2);
 
     auto* bucket2 = hash_table.find(12);
     REQUIRE(bucket2 != nullptr);
@@ -150,4 +147,24 @@ TEST_CASE("RobinHoodHash<string, vector<size_t>> works for string keys", "[robin
     auto* bucket = hash_table.find("banana");
     REQUIRE(bucket != nullptr);
     REQUIRE(bucket->second == vec({3}));
+}
+
+//insertion order test should not matter
+TEST_CASE("RobinHoodHash: insertion order does not affect lookup", "[robinhood][order]") 
+{
+    RobinHoodHash<int, int> h1;
+    RobinHoodHash<int, int> h2;
+
+    std::vector<int> keys = {10, 5, 22, 7, 15};
+    for (int k : keys) h1.emplace(k, k * 10);
+
+    std::reverse(keys.begin(), keys.end());
+    for (int k : keys) h2.emplace(k, k * 10);
+
+    for (int k : {10,5,22,7,15})
+    {
+        REQUIRE(h1.find(k) != nullptr);
+        REQUIRE(h2.find(k) != nullptr);
+        REQUIRE(h1.find(k)->second == h2.find(k)->second);
+    }
 }

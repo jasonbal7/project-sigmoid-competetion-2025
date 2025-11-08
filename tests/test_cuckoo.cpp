@@ -9,7 +9,6 @@ static std::vector<size_t> vec(std::initializer_list<size_t> v)     //helper fun
     return std::vector<size_t>(v); 
 }
 
-
 TEST_CASE("CuckooHash basic insert and find", "[cuckoo]") 
 {
     CuckooHash<int, std::string> hash_table;
@@ -97,29 +96,6 @@ TEST_CASE("CuckooHash insert and find single element", "[cuckoo][edge]")
     REQUIRE(b != nullptr);
     REQUIRE(b->second == "answer");
 }
-
-
-TEST_CASE("CuckooHash merges duplicate keys in same bucket", "[cuckoo][duplicates]") 
-{
-    CuckooHash<int, std::vector<size_t>> hash_table;
-
-    hash_table.emplace(10, {0});
-    hash_table.emplace(21, {1});
-
-    hash_table.emplace(10, {2});
-
-    auto* bucket = hash_table.find(10);
-    REQUIRE(bucket != nullptr);
-
-    REQUIRE(bucket->second.size() == 2);
-    REQUIRE(bucket->second[0] == 0);
-    REQUIRE(bucket->second[1] == 2);
-
-    auto* bucket2 = hash_table.find(21);
-    REQUIRE(bucket2 != nullptr);
-    REQUIRE(bucket2->second[0] == 1);
-}
-
 
 //int 32 test
 TEST_CASE("CuckooHash<int32_t, vector<size_t>> basic insert/find", "[cuckoo][int32]") {

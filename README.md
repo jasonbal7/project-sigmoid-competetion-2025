@@ -180,5 +180,47 @@ cmake --build build -- -j $(nproc) fast
 
 Code is compiled with Clang 18.
 
+////////////////////////////////////////////////////////////
+ΜΕΛΗ ΕΡΓΑΣΙΑΣ: ΜΠΑΛΩΜΕΝΟΣ ΙΑΣΟΝΑΣ 1115202200104
+               ΧΑΤΖΗΘΑΝΑΣΗΣ ΑΡΣΕΝΗΣ 1115202200213
 
+ΓΙΑ ΤΗΝ ΜΕΤΑΓΛΩΤΙΣΗ ΤΩΝ UNIT TEST:
 cmake --build build -- -j$(nproc) tests
+
+ΚΑΙ ΜΕΤΑ: 
+
+./build/test_cuckoo 
+./build/test_robin
+./build/test_hopstoch
+
+ΚΑΙ ΤΑ ΔΥΟ ΜΕΛΗ ΣΥΝΕΡΓΑΣΤΗΚΑΝ ΓΙΑ ΤΗΝ ΥΛΟΠΟΙΗΣΗ ΤΩΝ 3 ΑΛΓΟΡΙΘΜΩΝ. Ο ROBINHOOD ΚΑΙ Ο CUCKOO ΥΛΟΠΟΙΗΘΗΚΑΝ ΚΥΡΙΩΣ ΑΠΟ ΤΟΝ ΜΠΑΛΩΜΕΝΟ ΙΑΣΟΝΑΣ 
+ΕΝΩ Ο HOPSTOCH ΑΠΟ ΤΟΝ ΑΡΣΕΝΗ. 
+
+
+ΜΕΡΙΚΑ ΑΠΟ ΤΑ BENCHMARKS ΓΙΑ ΤΟΥΣ ΑΛΓΟΡΙΘΜΟΥΣ:
+
+base: 306590 ms
+robin: 286947 ms (no initial size), 278623 ms (me initial size) 
+hopstoch: 279063 ms(no init size), 305657 ms (me initial size) 
+cuckoo: 283972 ms(no init size), 293139 ms (me initial size)
+
+base : 294242 ms
+robin : 326870 ms, 294965 ms (second run) | 298998 ms(no capacity) 
+hopstoch: 305363 ms
+cuckoo: 323382 ms, 301342 ms (second run) |293775 ms (no capacity)
+
+//no initialsize
+base solution: 309763 ms
+robinhood: 282767 ms
+hopstoch: 274756 ms
+cuckoo: 296610 ms
+
+//me initialsize 
+base solution: 280040 ms 
+robinhood: 279267 ms
+hopstoch: 275964 ms
+cuckoo: 293645 ms
+
+ΤΟ ΑΡΧΙΚΟ ΜΕΓΕΘΟΣ ΕΧΕΙ ΧΡΗΣΙΜΟΠΟΙΗΘΕΙ ΠΡΟΚΕΙΜΕΝΟΥ ΤΟ HASH TABLE ΝΑ ΕΧΕΙ ΑΡΚΕΤΑ ΜΕΓΑΛΟ ΜΕΓΕΘΟΣ ΩΣΤΕ ΝΑ ΜΗΝ ΧΡΕΙΑΣΤΕΙ ΠΟΤΕ ΤΟ REHASH.
+ΜΕ ΒΑΣΗ ΤΑ ΑΠΟΤΕΛΕΣΜΑΤΑ ΔΕΝ ΕΙΝΑΙ ΞΕΚΑΘΑΡΟ ΠΙΟ ΕΙΝΑΙ ΠΙΟ ΓΡΗΓΟΡΟ. ΣΤΟΝ ROBINHOOD ΙΣΩΣ ΤΟ INITIAL SIZE ΝΑ ΕΙΧΕ ΤΟ ΜΕΓΑΛΥΤΕΡΟ ΟΦΕΛΟΣ, 
+ΠΑΡΟΛΑ ΑΥΤΑ ΣΤΟΥΣ ΑΛΛΟΥΣ ΔΥΟ ΑΛΓΟΡΙΘΜΟΥΣ ΔΕΝ ΦΑΙΝΕΤΑΙ ΚΑΠΟΙΑ ΜΕΓΑΛΗ ΔΙΑΦΟΡΑ, ΕΝΩ ΙΣΩΣ ΚΑΝΕΙ ΤΟ CUCKOO ΛΙΓΟ ΠΙΟ ΑΡΓΟ.

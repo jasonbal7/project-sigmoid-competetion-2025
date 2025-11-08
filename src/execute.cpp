@@ -25,13 +25,11 @@ struct JoinAlgorithm {
         namespace views = ranges::views;
         size_t expected = build_left ? left.size() : right.size();
         size_t capacity = next_power_of_two(static_cast<size_t>(expected / 0.6));
-        // std::cout << "Expected: " << expected 
-        //  << "  Initial capacity (next_power_of_two(expected/0.6)): " 
-        //   << capacity << std::endl;
-        CuckooHash<T, std::vector<size_t>> hash_table;
-        //RobinHoodHash<T, std::vector<size_t>> hash_table;
+        CuckooHash<T, std::vector<size_t>> hash_table(capacity);
+        //RobinHoodHash<T, std::vector<size_t>> hash_table(capacity);
         //HopscotchHash<T, std::vector<size_t>> hash_table(capacity);
         //std::unordered_map<T, std::vector<size_t>> hash_table;
+
         if (build_left) {
             for (auto&& [idx, record]: left | views::enumerate) {
                 std::visit(
@@ -200,50 +198,5 @@ void* build_context() {
 }
 
 void destroy_context([[maybe_unused]] void* context) {}
-
-// enum class HashAlgorithm {
-//     BASE,
-//     ROBIN,
-//     HOPSCOTCH,
-//     CUCKOO
-// };
-
-
-// return execute_selected_hash_join(plan, value, node.output_attrs);
-
-// ExecuteResult execute_selected_hash_join(const Plan& plan,
-//                                          const JoinNode& join,
-//                                          const std::vector<std::tuple<size_t, DataType>>& output_attrs)
-// {
-//     switch (plan.hash_algo) { //store selection in Plan (explained below)
-//         case HashAlgorithm::BASE:
-//             return execute_hash_join(plan, join, output_attrs);
-//         case HashAlgorithm::ROBIN:
-//             return execute_hash_join_robin(plan, join, output_attrs);
-//         case HashAlgorithm::HOPSCOTCH:
-//             return execute_hash_join_hopscotch(plan, join, output_attrs);
-//         case HashAlgorithm::CUCKOO:
-//             return execute_hash_join_cuckoo(plan, join, output_attrs);
-//     }
-//     throw std::runtime_error("Unknown hash algorithm");
-// }
-
-//in plan.h
-// struct Plan {
-//     ...
-//     HashAlgorithm hash_algo = HashAlgorithm::BASE; //BASE by default
-// };
-
-// plan.hash_algo = HashAlgorithm::ROBIN;
-
-// execute()
-//   ↳ execute_impl()
-//       ↳ std::visit(...)
-//           ↳ execute_selected_hash_join(...)
-//                 ↳ one of: 
-//                      • execute_hash_join (base)
-//                      • execute_hash_join_robin
-//                      • execute_hash_join_hopscotch
-//                      • execute_hash_join_cuckoo
 
 } // new namespace contest
