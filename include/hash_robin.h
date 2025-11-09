@@ -63,7 +63,7 @@ void RobinHoodHash<Key, Value>::emplace(const Key &key, const Value &value)
             return;
         }
         else {                                      //insert (5, [3]) into occupied bucket
-            if (bucket.key == key) {                //key already exists append the value (5, [1,2]) -> (5, [1,2,3])
+            if (bucket.key == key) {                //key already exists change value
                 bucket.second = std::move(value);
                 return;
             }
