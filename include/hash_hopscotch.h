@@ -71,6 +71,11 @@ template <typename Key, typename Value>
 void HopscotchHash<Key, Value>::emplace(const Key &key, const Value &value)
 {
 
+    if ((num_elements + 1.0) / table.size() > MAX_LOAD_FACTOR) {
+        rehash();
+    }
+
+
     size_t home = hash_func(key) & mask;
     size_t idx = home;
     Bucket new_bucket;
