@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <algorithm>
 #include <hashes.h>
+#include <iostream>
 
 template <typename Key, typename Value>
 class CuckooHash {
@@ -55,6 +56,8 @@ void CuckooHash<Key, Value>::emplace(const Key &key, const Value &value)
     if ((num_elements + 1.0) / (T1.size() + T2.size()) > MAX_LOAD_FACTOR) {
         rehash();
     }
+
+    //std::cout << "cuckoo " << std::endl;
 
     Key k = key;
     Value v = value;

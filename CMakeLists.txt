@@ -98,6 +98,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     target_compile_definitions(unit_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
 
+
+
+
+
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Windows")
     add_executable(build_cache ${SIGMODPC_SRC} tests/read_sql.cpp)
     add_executable(fast ${SIGMODPC_SRC} tests/read_sql.cpp)
@@ -140,3 +144,31 @@ add_custom_target(tests
         test_hopscotch
     COMMENT "Fast build target: builds main executables and all test executables"
 )
+
+
+
+# -------------------------------------
+# Select Hash Implementation
+# -------------------------------------
+set(TARGETS run unit_tests test_cuckoo test_robin test_hopscotch build_database)
+
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Windows")
+    list(APPEND TARGETS fast build_cache)
+endif()
+
+foreach(t ${TARGETS})
+    if(HASH STREQUAL "HOP")
+        target_compile_definitions(${t} PRIVATE HASH_HOPSCOTCH)
+    elseif(HASH STREQUAL "ROBIN")
+        target_compile_definitions(${t} PRIVATE HASH_ROBIN)
+    elseif(HASH STREQUAL "CUCKOO")
+        target_compile_definitions(${t} PRIVATE HASH_CUCKOO)
+    elseif(HASH STREQUAL "STD")
+        target_compile_definitions(${t} PRIVATE HASH_STD)
+    endif()
+endforeach()
+
+
+
+
+

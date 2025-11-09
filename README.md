@@ -2,6 +2,21 @@
 ΜΕΛΗ ΕΡΓΑΣΙΑΣ: ΜΠΑΛΩΜΕΝΟΣ ΙΑΣΟΝΑΣ 1115202200104
                ΧΑΤΖΗΘΑΝΑΣΗΣ ΑΡΣΕΝΗΣ 1115202200213
 
+
+ΓΙΑ ΤΗΝ ΜΕΤΑΓΛΩΤΙΣΗ ΤΟΥ execute:
+    cmake -B build -D HASH=ROBIN       (  ΓΙΑ ΧΡΗΣΗ ΡΟΜΠΙΝ)
+    cmake -B build -D HASH=HOP        ( ΓΙΑ ΧΡΗΣΗ HOPSCOTCH)
+    cmake -B build -D HASH=CUCKOO     ( ΓΙΑ ΧΡΗΣΗ CUCKOO)
+    cmake -B build -D HASH=STD        (  ΓΙΑ STANDARD ΛΥΣΗ)
+
+cmake --build build -j$(nproc) --target fast
+
+ΚΑΙ ΜΕΤΑ:
+
+./build/fast plans.json 
+
+
+
 ΓΙΑ ΤΗΝ ΜΕΤΑΓΛΩΤΙΣΗ ΤΩΝ UNIT TEST:
 cmake --build build -- -j$(nproc) tests
 

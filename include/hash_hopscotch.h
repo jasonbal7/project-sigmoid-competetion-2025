@@ -78,7 +78,7 @@ void HopscotchHash<Key, Value>::emplace(const Key &key, const Value &value)
     new_bucket.key = key;
     new_bucket.second = value;
     new_bucket.occupied = true;
-
+    //std::cout << "hopi " << std::endl;
     Bucket* exist_bucket = find(key);
     if (exist_bucket != nullptr) {
         //key already exists, append value

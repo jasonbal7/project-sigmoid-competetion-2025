@@ -25,10 +25,17 @@ struct JoinAlgorithm {
         namespace views = ranges::views;
         size_t expected = build_left ? left.size() : right.size();
         size_t capacity = next_power_of_two(static_cast<size_t>(expected / 0.6));
-        //CuckooHash<T, std::vector<size_t>> hash_table(capacity);
-        //RobinHoodHash<T, std::vector<size_t>> hash_table(capacity);
-        HopscotchHash<T, std::vector<size_t>> hash_table(capacity);
-        //std::unordered_map<T, std::vector<size_t>> hash_table;
+        
+        #if defined(HASH_CUCKOO)
+            CuckooHash<T, std::vector<size_t>> hash_table(capacity);
+        #elif defined(HASH_ROBIN)
+            RobinHoodHash<T, std::vector<size_t>> hash_table(capacity);
+        #elif defined(HASH_HOPSCOTCH)
+            HopscotchHash<T, std::vector<size_t>> hash_table(capacity);
+        #elif defined(HASH_STD)
+            std::unordered_map<T, std::vector<size_t>> hash_table;
+        #endif
+
 
         if (build_left) {
             for (auto&& [idx, record]: left | views::enumerate) {
