@@ -7,61 +7,101 @@
 #include <plan.h>
 #include <table.h>
 
+// ------------------------------------------------------------
+// 60-bit packed VARCHAR reference
+// ------------------------------------------------------------
+//
+// Layout (60 bits total):
+//
+//  bits 59..48 : table_id   (12 bits)
+//  bits 47..40 : column_id  ( 8 bits)
+//  bits 39..12 : page_idx   (28 bits)
+//  bits 11..0  : offset     (12 bits)
+//
+// All packed into a uint64_t (top 4 bits unused).
+// Compatible with SIGMOD requirements (< 64 bits).
+//
+// ------------------------------------------------------------
 
-//Minimal descriptor for locating a VARCHAR payload inside the columnar store.
-//Each field keeps the value small enough to fit comfortably in 64 bits.
-struct StringRef {
-    uint64_t table_id  : 12; // up to 4096 base tables
-    uint64_t column_id : 8;  // up to 256 columns per table
-    uint64_t page_idx  : 28; // more than enough pages
-    uint64_t offset    : 16; // offset inside a page payload
-};
-static_assert(sizeof(StringRef) == 8, "StringRef must stay within 64 bits");
+static inline 
+uint64_t pack_string_ref(uint16_t table_id, uint8_t columnd_id, uint32_t page_idx, uint16_t offset) 
+{
+    uint64_t t = (uint64_t)table_id & 0xFFFu;        //12 bits
+    uint64_t c = (uint64_t)columnd_id & 0xFFu;       // 8 bits
+    uint64_t p = (uint64_t)page_idx & 0x0FFFFFFu;    //28 bits
+    uint64_t o = (uint64_t)offset & 0x0FFFu;         //12 bits
+
+    return (t << 48) | (c << 40) | (p << 12) | o;
+}
+
+// ------------------------------------------------------------
+// Value Type (2 bits used inside value_t)
+// ------------------------------------------------------------
+//
+// 00 = Null
+// 01 = Int32
+// 10 = VarcharRef
+//
+// ------------------------------------------------------------
+
 
 enum class value_type : uint8_t {
-    Null,
-    Int32,
-    VarcharRef,
+    Null = 0,
+    Int32 = 1,
+    VarcharRef = 2,
 };
+
+
+// ------------------------------------------------------------
+// COMPACT 64-BIT VALUE
+// ------------------------------------------------------------
+//
+// The entire value, including tag and payload,
+// fits inside ONE uint64_t (8 bytes total).
+//
+// Layout:
+//
+//   [ 62 .............. 2 ]  [ 1 .. 0 ]
+//     payload (62 bits)       type tag
+//
+// ------------------------------------------------------------
 
 struct value_t {
-    value_type tag{value_type::Null};
-    int32_t   i32_value{0};
-    StringRef string_ref{};
+    uint64_t raw{0};
 
-    static constexpr value_t make_null() noexcept { return {}; }
-
-    static constexpr value_t make_int32(int32_t v) noexcept {
-        value_t out;
-        out.tag = value_type::Int32;
-        out.i32_value = v;
-        return out;
+    value_type tag() {
+        return (value_type)(raw & 0x3ull);
     }
 
-    static constexpr value_t make_varchar(StringRef ref) noexcept {
-        value_t out;
-        out.tag = value_type::VarcharRef;
-        out.string_ref = ref;
-        return out;
+    bool is_null() { return tag() == value_type::Null; }
+    bool is_int32() { return tag() == value_type::Int32; }
+    bool is_varchar() { return tag() == value_type::VarcharRef; }
+
+    static value_t make_null() {
+        return value_t{0ull};
     }
 
-    constexpr bool is_null() const noexcept { return tag == value_type::Null; }
-    constexpr bool is_int32() const noexcept { return tag == value_type::Int32; }
-    constexpr bool is_varchar() const noexcept { return tag == value_type::VarcharRef; }
+    static value_t make_int32(int32_t v) {
+        uint64_t payload = (uint64_t)(uint32_t)v;  //lower 32 bits
+        uint64_t tag = (uint64_t)value_type::Int32;
+        return value_t{ (payload << 2) | tag };
+    }
+
+    static value_t make_varchar(uint64_t packed_ref) {
+        uint64_t tag = (uint64_t)value_type::VarcharRef;
+        return value_t{ (packed_ref << 2) | tag };
+    }
+
+    int32_t get_int32() {
+        return (int32_t)(raw >> 2);
+    }
+
+    uint64_t get_string_ref() {
+        return raw >> 2;   
+    }
 };
 
-constexpr StringRef make_string_ref(uint16_t table,
-                                    uint8_t column,
-                                    uint32_t page,
-                                    uint16_t offset) noexcept
-{
-    return StringRef{
-        .table_id  = table,
-        .column_id = column,
-        .page_idx  = page,
-        .offset    = offset,
-    };
-}
+static_assert(sizeof(value_t) == 8, "value_t must be exactly 64 bits");
 
 struct ColumnarTable;
     
