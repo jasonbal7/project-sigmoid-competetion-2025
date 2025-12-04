@@ -5,7 +5,8 @@
 #include <hash_cuckoo.h>
 #include <hash_hopscotch.h>
 #include <hashes.h>
-//#include <value_t.h>
+#include <value_t.h>
+#include <type_traits>
 
 namespace Contest {
 
@@ -174,7 +175,10 @@ ExecuteResult execute_scan(const Plan&               plan,
     const std::vector<std::tuple<size_t, DataType>>& output_attrs) {
     auto                           table_id = scan.base_table_id;
     auto&                          input    = plan.inputs[table_id];
-    return Table::copy_scan(input, output_attrs);
+
+    auto vt_rows = copy_scan_vt(input, output_attrs, table_id);
+    return value_t_to_variant(vt_rows, input);
+    //return Table::copy_scan(input, output_attrs);
 }
 
 ExecuteResult execute_impl(const Plan& plan, size_t node_idx) {
@@ -191,15 +195,15 @@ ExecuteResult execute_impl(const Plan& plan, size_t node_idx) {
         node.data);
 }
 
-ColumnarTable execute(const Plan& plan, [[maybe_unused]] void* context) {
-    namespace views = ranges::views;
-    auto ret        = execute_impl(plan, plan.root);
-    auto ret_types  = plan.nodes[plan.root].output_attrs
-                   | views::transform([](const auto& v) { return std::get<1>(v); })
-                   | ranges::to<std::vector<DataType>>();
-    Table table{std::move(ret), std::move(ret_types)};
-    return table.to_columnar();
-}
+// ColumnarTable execute(const Plan& plan, [[maybe_unused]] void* context) {
+//     namespace views = ranges::views;
+//     auto ret        = execute_impl(plan, plan.root);
+//     auto ret_types  = plan.nodes[plan.root].output_attrs
+//                    | views::transform([](const auto& v) { return std::get<1>(v); })
+//                    | ranges::to<std::vector<DataType>>();
+//     Table table{std::move(ret), std::move(ret_types)};
+//     return table.to_columnar();
+// }
 
 void* build_context() {
     return nullptr;
@@ -207,4 +211,185 @@ void* build_context() {
 
 void destroy_context([[maybe_unused]] void* context) {}
 
-} // new namespace contest
+ // new namespace contest
+
+
+using ExecuteResultVt = std::vector<std::vector<value_t>>;
+ExecuteResultVt execute_impl_vt(const Plan& plan, size_t node_idx);
+
+struct JoinAlgorithmVt {
+    bool build_left;
+    ExecuteResultVt& left;
+    ExecuteResultVt& right;
+    ExecuteResultVt& results;
+    size_t left_col, right_col;
+    const std::vector<std::tuple<size_t, DataType>>& output_attrs;
+
+    void run_int32() {
+        const auto& build_side = build_left ? left : right;
+        const auto& probe_side = build_left ? right : left;
+        const size_t build_key_idx = build_left ? left_col : right_col;
+        const size_t probe_key_idx = build_left ? right_col : left_col;
+
+        std::unordered_map<int32_t, std::vector<size_t>> hash_table;
+        hash_table.reserve(build_side.size() * 2 + 1);
+
+        auto extract_key = [](const std::vector<value_t>& row, size_t idx, int32_t& out) {
+            if (idx >= row.size()) {
+                throw std::runtime_error("Join key index out of range");
+            }
+            const value_t& key_val = row[idx];
+            if (!key_val.is_int32()) {
+                return false; // treat NULL / VARCHAR as no join match
+            }
+            out = key_val.get_int32();
+            return true;
+        };
+
+        // Build phase
+        for (size_t idx = 0; idx < build_side.size(); ++idx) {
+            int32_t key;
+            if (!extract_key(build_side[idx], build_key_idx, key)) {
+                continue;
+            }
+            hash_table[key].push_back(idx);
+        }
+
+        // Probe phase
+        for (size_t probe_idx = 0; probe_idx < probe_side.size(); ++probe_idx) {
+            int32_t key;
+            if (!extract_key(probe_side[probe_idx], probe_key_idx, key)) {
+                continue;
+            }
+            auto it = hash_table.find(key);
+            if (it == hash_table.end()) {
+                continue;
+            }
+            for (size_t build_idx : it->second) {
+                size_t left_idx = build_left ? build_idx : probe_idx;
+                size_t right_idx = build_left ? probe_idx : build_idx;
+                const auto& left_row = left[left_idx];
+                const auto& right_row = right[right_idx];
+
+                std::vector<value_t> new_row;
+                new_row.reserve(output_attrs.size());
+                for (auto [col_idx, _] : output_attrs) {
+                    if (col_idx < left_row.size()) {
+                        new_row.push_back(left_row[col_idx]);
+                    } else {
+                        new_row.push_back(right_row[col_idx - left_row.size()]);
+                    }
+                }
+                results.push_back(std::move(new_row));
+            }
+        }
+    }
+};
+
+static std::vector<std::vector<Data>> value_t_rows_to_Data
+(const ExecuteResultVt& rows, const std::vector<ColumnarTable>& inputs)
+{
+    std::vector<std::vector<Data>> materialized;
+    materialized.reserve(rows.size());
+
+    for (const auto& row : rows) {
+        std::vector<Data> converted;
+        converted.reserve(row.size());
+        for (const auto& val : row) {
+            if (val.is_null()) {
+                converted.emplace_back(std::monostate{});
+            }
+            else if (val.is_int32()) {
+                converted.emplace_back(val.get_int32());
+            }
+            else if (val.is_varchar()) {
+                uint64_t packed_ref = val.get_string_ref();
+                uint16_t table_id;
+                uint8_t column_id;
+                uint32_t page_idx;
+                uint16_t offset;
+                unpack_string_ref(packed_ref, table_id, column_id, page_idx, offset);
+                (void)column_id;
+                (void)page_idx;
+                (void)offset;
+                if (table_id >= inputs.size()) {
+                    throw std::runtime_error("value_t_rows_to_data: table_id out of range");
+                }
+                std::string str = materialize_string(inputs[table_id], packed_ref);
+                converted.emplace_back(std::move(str));
+            }
+            else {
+                throw std::runtime_error("value_t_rows_to_data: unsupported value_t tag");
+            }
+        }
+        materialized.push_back(std::move(converted));
+    }
+
+    return materialized;
+}
+
+ExecuteResultVt execute_hash_join_vt
+(const Plan& plan, const JoinNode& join, const std::vector<std::tuple<size_t, DataType>>& output_attrs)
+{
+    auto left_idx  = join.left;
+    auto right_idx = join.right;
+
+    auto left  = execute_impl_vt(plan, left_idx);
+    auto right = execute_impl_vt(plan, right_idx);
+
+    ExecuteResultVt results;
+    JoinAlgorithmVt join_algo{
+        .build_left = join.build_left,
+        .left = left,
+        .right = right,
+        .results = results,
+        .left_col = join.left_attr,
+        .right_col = join.right_attr,
+        .output_attrs = output_attrs
+    };
+
+    join_algo.run_int32();
+    return results;
+}
+
+
+ExecuteResultVt execute_scan_vt
+(const Plan& plan, const ScanNode& scan, std::vector<std::tuple<size_t, DataType>> output_attrs) 
+{
+    auto                           table_id = scan.base_table_id;
+    auto&                          input    = plan.inputs[table_id];
+
+    return copy_scan_vt(input, output_attrs, table_id);
+}
+
+
+ExecuteResultVt execute_impl_vt(const Plan& plan, size_t node_idx) {
+    auto& node = plan.nodes[node_idx];
+    return std::visit(
+        [&](const auto& n) -> ExecuteResultVt {
+            using T = std::decay_t<decltype(n)>;
+            if constexpr (std::is_same_v<T, ScanNode>) {
+                return execute_scan_vt(plan, n, node.output_attrs);
+            } else if constexpr (std::is_same_v<T, JoinNode>) {
+                return execute_hash_join_vt(plan, n, node.output_attrs);
+            } 
+        },
+        node.data
+    );
+}
+
+
+ColumnarTable execute(const Plan& plan, [[maybe_unused]] void* context) {
+    ExecuteResultVt result_vt = execute_impl_vt(plan, plan.root);
+
+    namespace views = ranges::views;
+    auto result_types = plan.nodes[plan.root].output_attrs
+        | views::transform([](const auto& attr) { return std::get<1>(attr); })
+        | ranges::to<std::vector<DataType>>();
+
+    auto materialized_rows = value_t_rows_to_Data(result_vt, plan.inputs);
+    Table table{std::move(materialized_rows), std::move(result_types)};
+    return table.to_columnar();
+}
+
+} // namespace Contest 
