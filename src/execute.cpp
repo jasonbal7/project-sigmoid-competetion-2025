@@ -231,8 +231,22 @@ struct JoinAlgorithmVt {
         const size_t build_key_idx = build_left ? left_col : right_col;
         const size_t probe_key_idx = build_left ? right_col : left_col;
 
-        std::unordered_map<int32_t, std::vector<size_t>> hash_table;
-        hash_table.reserve(build_side.size() * 2 + 1);
+        size_t expected = build_side.size();
+        size_t capacity = next_power_of_two(static_cast<size_t>(expected / 0.6));
+
+        #if defined(HASH_CUCKOO)
+            CuckooHash<int32_t, std::vector<size_t>> hash_table(capacity);
+        #elif defined(HASH_ROBIN)
+            RobinHoodHash<int32_t, std::vector<size_t>> hash_table(capacity);
+        #elif defined(HASH_HOPSCOTCH)
+            HopscotchHash<int32_t, std::vector<size_t>> hash_table(capacity);
+        #elif defined(HASH_STD)
+            std::unordered_map<int32_t, std::vector<size_t>> hash_table;
+            hash_table.reserve(build_side.size() * 2 + 1);
+        #else
+            std::unordered_map<int32_t, std::vector<size_t>> hash_table;
+            hash_table.reserve(build_side.size() * 2 + 1);
+        #endif
 
         auto extract_key = [](const std::vector<value_t>& row, size_t idx, int32_t& out) {
             if (idx >= row.size()) {
@@ -252,7 +266,12 @@ struct JoinAlgorithmVt {
             if (!extract_key(build_side[idx], build_key_idx, key)) {
                 continue;
             }
-            hash_table[key].push_back(idx);
+            auto existing = hash_table.find(key);
+            if (existing == hash_table.end()) {
+                hash_table.emplace(key, std::vector<size_t>{idx});
+            } else {
+                existing->second.push_back(idx);
+            }
         }
 
         // Probe phase
@@ -365,7 +384,8 @@ ExecuteResultVt execute_scan_vt
 }
 
 
-ExecuteResultVt execute_impl_vt(const Plan& plan, size_t node_idx) {
+ExecuteResultVt execute_impl_vt(const Plan& plan, size_t node_idx) 
+{
     auto& node = plan.nodes[node_idx];
     return std::visit(
         [&](const auto& n) -> ExecuteResultVt {
@@ -381,7 +401,8 @@ ExecuteResultVt execute_impl_vt(const Plan& plan, size_t node_idx) {
 }
 
 
-ColumnarTable execute(const Plan& plan, [[maybe_unused]] void* context) {
+ColumnarTable execute(const Plan& plan, [[maybe_unused]] void* context) 
+{
     ExecuteResultVt result_vt = execute_impl_vt(plan, plan.root);
 
     namespace views = ranges::views;
@@ -389,10 +410,11 @@ ColumnarTable execute(const Plan& plan, [[maybe_unused]] void* context) {
         | views::transform([](const auto& attr) { return std::get<1>(attr); })
         | ranges::to<std::vector<DataType>>();
 
-    // auto materialized_rows = value_t_rows_to_Data(result_vt, plan.inputs);
-    // Table table{std::move(materialized_rows), std::move(result_types)};
-    // return table.to_columnar();
+    //previsous code to test the decode and encode from the value_t to Data and back
+    //auto materialized_rows = value_t_rows_to_Data(result_vt, plan.inputs);
+    //Table table{std::move(materialized_rows), std::move(result_types)};
+    //return table.to_columnar();
     return build_columnar_from_value_t(result_vt, result_types, plan.inputs);
 }
 
-} // namespace Contest 
+} //namespace Contest 
