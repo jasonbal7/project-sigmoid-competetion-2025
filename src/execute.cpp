@@ -286,6 +286,8 @@ struct JoinAlgorithmVt {
     }
 };
 
+
+//no longer needed 
 static std::vector<std::vector<Data>> value_t_rows_to_Data
 (const ExecuteResultVt& rows, const std::vector<ColumnarTable>& inputs)
 {
@@ -387,9 +389,10 @@ ColumnarTable execute(const Plan& plan, [[maybe_unused]] void* context) {
         | views::transform([](const auto& attr) { return std::get<1>(attr); })
         | ranges::to<std::vector<DataType>>();
 
-    auto materialized_rows = value_t_rows_to_Data(result_vt, plan.inputs);
-    Table table{std::move(materialized_rows), std::move(result_types)};
-    return table.to_columnar();
+    // auto materialized_rows = value_t_rows_to_Data(result_vt, plan.inputs);
+    // Table table{std::move(materialized_rows), std::move(result_types)};
+    // return table.to_columnar();
+    return build_columnar_from_value_t(result_vt, result_types, plan.inputs);
 }
 
 } // namespace Contest 

@@ -100,8 +100,6 @@ endif()
 
 
 
-
-
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Windows")
     add_executable(build_cache ${SIGMODPC_SRC} tests/read_sql.cpp)
     add_executable(fast ${SIGMODPC_SRC} tests/read_sql.cpp)
@@ -131,9 +129,13 @@ add_executable(test_robin tests/test_robin.cpp ${SIGMODPC_SRC})
 target_link_libraries(test_robin PRIVATE re2 range-v3 fmt Catch2::Catch2WithMain)
 target_include_directories(test_robin PRIVATE include)
 
- add_executable(test_hopscotch tests/test_hopscotch.cpp ${SIGMODPC_SRC})
- target_link_libraries(test_hopscotch PRIVATE re2 range-v3 fmt Catch2::Catch2WithMain)
- target_include_directories(test_hopscotch PRIVATE include)
+add_executable(test_hopscotch tests/test_hopscotch.cpp ${SIGMODPC_SRC})
+target_link_libraries(test_hopscotch PRIVATE re2 range-v3 fmt Catch2::Catch2WithMain)
+target_include_directories(test_hopscotch PRIVATE include)
+
+add_executable(test_value_t tests/value_t.cpp ${SIGMODPC_SRC})
+target_link_libraries(test_value_t PRIVATE re2 range-v3 fmt Catch2::Catch2WithMain)
+target_include_directories(test_value_t PRIVATE include)
 
 
 add_custom_target(tests
@@ -142,6 +144,7 @@ add_custom_target(tests
         test_cuckoo 
         test_robin
         test_hopscotch
+        test_value_t
     COMMENT "Fast build target: builds main executables and all test executables"
 )
 
@@ -150,7 +153,7 @@ add_custom_target(tests
 # -------------------------------------
 # Select Hash Implementation
 # -------------------------------------
-set(TARGETS run unit_tests test_cuckoo test_robin test_hopscotch build_database)
+set(TARGETS run unit_tests test_cuckoo test_robin test_hopscotch build_database test_value_t)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Windows")
     list(APPEND TARGETS fast build_cache)

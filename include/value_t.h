@@ -4,6 +4,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <variant>
 #include <stdexcept>
 #include <plan.h>
 #include <table.h>
@@ -114,7 +115,7 @@ inline bool get_bitmap_vt(const uint8_t* bitmap, uint16_t idx) {
 
 
 //function performs a table scan and return materialized rows as value_t
-std::vector<std::vector<value_t>> copy_scan_vt(
+inline std::vector<std::vector<value_t>> copy_scan_vt(
     const ColumnarTable& table, 
     const std::vector<std::tuple<size_t, DataType>>& output_attrs,
     size_t table_id) 
@@ -290,8 +291,8 @@ static inline std::string materialize_string(const ColumnarTable& table, uint64_
     return std::string(char_begin + start_offset, str_length);
 }
 
-//value_t to variant Data conversion
-std::vector<std::vector<Data>> value_t_to_variant
+//value_t to variant Data conversion (dont use it anymore)
+inline std::vector<std::vector<Data>> value_t_to_variant
 (const std::vector<std::vector<value_t>>& input, const ColumnarTable& table)
 {
     std::vector<std::vector<Data>> results;
@@ -323,4 +324,126 @@ std::vector<std::vector<Data>> value_t_to_variant
 
 
 
-//function to implement build_columnar_from_value_t
+//Functions and structs to help build ColumnarTable from value_t rows
+//for int32
+struct ValueTInt32Writer {
+
+    ColumnInserter<int32_t> inserter;
+
+    explicit ValueTInt32Writer(Column& column): inserter(column) {}
+
+    void append(const value_t& val) 
+    {
+        if (val.is_null()) {
+            inserter.insert_null();
+            return;
+        }
+        if (!val.is_int32()) {
+            throw std::runtime_error("ValueTInt32Writer: expected INT32");
+        }
+        inserter.insert(val.get_int32());
+    }
+
+    void finalize() { inserter.finalize(); }
+};
+
+
+//for varchar
+struct ValueTVarcharWriter {
+
+    ColumnInserter<std::string> inserter;
+    const std::vector<ColumnarTable>& inputs;
+
+    ValueTVarcharWriter(Column& column, const std::vector<ColumnarTable>& inputs): inserter(column), inputs(inputs) {}
+
+    void append(const value_t& val) 
+    {
+        if (val.is_null()) {
+            inserter.insert_null();
+            return;
+        }
+        if (!val.is_varchar()) {
+            throw std::runtime_error("ValueTVarcharWriter: expected VARCHAR");
+        }
+        uint64_t packed_ref = val.get_string_ref();
+        uint16_t table_id;
+        uint8_t column_id;
+        uint32_t page_idx;
+        uint16_t offset;
+        unpack_string_ref(packed_ref, table_id, column_id, page_idx, offset);
+        (void)column_id;
+        (void)page_idx;
+        (void)offset;
+        if (table_id >= inputs.size()) {
+            throw std::runtime_error("ValueTVarcharWriter: table_id out of range");
+        }
+        std::string materialized = materialize_string(inputs[table_id], packed_ref);
+        inserter.insert(materialized);
+    }
+
+    void finalize() { inserter.finalize(); }
+};
+
+using ValueTWriter = std::variant<ValueTInt32Writer, ValueTVarcharWriter>;
+
+struct ValueTColumnarBuilder {
+
+    ColumnarTable table;
+    std::vector<ValueTWriter> writers;
+    const std::vector<ColumnarTable>& inputs;
+    size_t row_count{0};
+
+    ValueTColumnarBuilder(const std::vector<DataType>& column_types,
+        const std::vector<ColumnarTable>&              inputs)
+    : inputs(inputs) 
+    {
+        table.columns.reserve(column_types.size());
+        writers.reserve(column_types.size());
+        for (auto type: column_types) {
+            table.columns.emplace_back(type);
+            Column& column = table.columns.back();
+            switch (type) {
+            case DataType::INT32:
+                writers.emplace_back(std::in_place_type<ValueTInt32Writer>, column);
+                break;
+            case DataType::VARCHAR:
+                writers.emplace_back(std::in_place_type<ValueTVarcharWriter>, column, this->inputs);
+                break;
+            default:
+                throw std::runtime_error("ValueTColumnarBuilder: unsupported DataType");
+            }
+        }
+    }
+
+    void append_row(const std::vector<value_t>& row) 
+    {
+        if (row.size() != writers.size()) {
+            throw std::runtime_error("ValueTColumnarBuilder: row width mismatch");
+        }
+        for (size_t idx = 0; idx < writers.size(); ++idx) {
+            std::visit([&](auto& writer) { writer.append(row[idx]); }, writers[idx]);
+        }
+        ++row_count;
+    }
+
+    ColumnarTable finalize() 
+    {
+        for (auto& writer: writers) {
+            std::visit([](auto& concrete) { concrete.finalize(); }, writer);
+        }
+        table.num_rows = row_count;
+        return std::move(table);
+    }
+};
+
+inline ColumnarTable build_columnar_from_value_t(
+    const std::vector<std::vector<value_t>>& rows,
+    const std::vector<DataType>& column_types,
+    const std::vector<ColumnarTable>& inputs) 
+{
+    ValueTColumnarBuilder builder(column_types, inputs);
+    for (const auto& row: rows) {
+        builder.append_row(row);
+    }
+    return builder.finalize();
+}
