@@ -2,8 +2,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <vector>
+#include <stdexcept>
 
 #include "plan.h"
 #include "value_t.h"
@@ -14,15 +14,18 @@ struct ColumnPage {
     uint8_t null_bitmap[(page_size + 7) / 8]{};
     uint16_t count{0};
 
-    void set_null(size_t idx) {
+    void set_null(size_t idx) 
+    {
         null_bitmap[idx / 8] |= (1u << (idx % 8));
     }
 
-    void clear_null(size_t idx) {
+    void clear_null(size_t idx) 
+    {
         null_bitmap[idx / 8] &= ~(1u << (idx % 8));
     }
 
-    bool is_null(size_t idx) const {
+    bool is_null(size_t idx) const 
+    {
         return null_bitmap[idx / 8] & (1u << (idx % 8));
     }
 
@@ -43,13 +46,15 @@ struct column_t {
         return &pages.back();
     }
 
-    void append(value_t val) {
+    void append(value_t val) 
+    {
         ColumnPage* page = ensure_back_page();
         size_t idx = page->count;
         if (val.is_null()) {
             page->set_null(idx);
             page->data[idx] = value_t::make_null();
-        } else {
+        }
+        else {
             page->clear_null(idx);
             page->data[idx] = val;
         }
@@ -60,4 +65,65 @@ struct column_t {
     void append_int32(int32_t v) { append(value_t::make_int32(v)); }
 
     void append_varchar(uint64_t packed_ref) { append(value_t::make_varchar(packed_ref)); }
+
+    void append_null() { append(value_t::make_null()); }
+
+    value_t value_at(size_t row_idx) const {
+        if (row_idx >= total_rows) 
+        {
+            throw std::out_of_range("column_t::value_at row_idx out of range");
+        }
+        size_t page_idx = row_idx / ColumnPage::page_size;
+        size_t offset = row_idx % ColumnPage::page_size;
+        const ColumnPage& page = pages[page_idx];
+        return page.data[offset];
+    }
+
+    bool is_null_row(size_t row_idx) const 
+    {
+        if (row_idx >= total_rows) {
+            throw std::out_of_range("column_t::is_null_row row_idx out of range");
+        }
+        size_t page_idx = row_idx / ColumnPage::page_size;
+        size_t offset = row_idx % ColumnPage::page_size;
+        return pages[page_idx].is_null(offset);
+    }
+};
+
+struct ColumnBatch {
+    std::vector<column_t> columns;
+    size_t row_count{0};
+
+    ColumnBatch() = default;
+
+    explicit ColumnBatch(const std::vector<DataType>& column_types) 
+    {
+        columns.reserve(column_types.size());
+        for (auto type : column_types) {
+            columns.emplace_back(type);
+        }
+    }
+
+    size_t num_rows() const { return row_count; }
+    size_t num_columns() const { return columns.size(); }
+    bool empty() const { return row_count == 0 || columns.empty(); }
+
+    value_t value_at(size_t column_idx, size_t row_idx) const 
+    {
+        return columns[column_idx].value_at(row_idx);
+    }
+
+    void append_value(size_t column_idx, value_t value) 
+    {
+        columns[column_idx].append(value);
+    }
+
+    void append_null(size_t column_idx) 
+    {
+        columns[column_idx].append_null();
+    }
+
+    void increment_rows() { ++row_count; }
+
+    void set_row_count(size_t count) { row_count = count; }
 };
