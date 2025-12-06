@@ -418,116 +418,6 @@ ExecuteResultVt execute_impl_vt(const Plan& plan, size_t node_idx)
 //     return build_columnar_from_value_t(result_vt, result_types, plan.inputs);
 // }
 
-std::vector<DataType> extract_types(const std::vector<std::tuple<size_t, DataType>>& attrs) {
-    std::vector<DataType> types;
-    types.reserve(attrs.size());
-    for (const auto& attr : attrs) {
-        types.push_back(std::get<1>(attr));
-    }
-    return types;
-}
-
-ColumnBatch scan_to_column_batch(const ColumnarTable& table,
-    const std::vector<std::tuple<size_t, DataType>>& output_attrs,
-    size_t                                           table_id) {
-    ColumnBatch batch(extract_types(output_attrs));
-
-    if (output_attrs.empty()) {
-        batch.set_row_count(table.num_rows);
-        return batch;
-    }
-
-    for (size_t column_idx = 0; column_idx < output_attrs.size(); ++column_idx) {
-        size_t in_col_idx = std::get<0>(output_attrs[column_idx]);
-        auto&  column     = table.columns[in_col_idx];
-        column_t& dest    = batch.columns[column_idx];
-
-        size_t row_idx = 0;
-        for (size_t page_idx = 0; page_idx < column.pages.size(); ++page_idx) {
-            auto* page = reinterpret_cast<uint8_t*>(column.pages[page_idx]->data);
-            uint16_t num_rows = *reinterpret_cast<uint16_t*>(page);
-
-            switch (column.type) {
-            case DataType::INT32: {
-                auto*          data_begin = reinterpret_cast<int32_t*>(page + 4);
-                size_t         data_idx   = 0;
-                const uint8_t* bitmap     = page + PAGE_SIZE - (num_rows + 7) / 8;
-                for (uint16_t i = 0; i < num_rows; ++i) {
-                    if (get_bitmap_vt(bitmap, i)) {
-                        dest.append_int32(data_begin[data_idx++]);
-                    } else {
-                        dest.append_null();
-                    }
-                    ++row_idx;
-                }
-                break;
-            }
-            case DataType::VARCHAR: {
-                if (num_rows == 0xffff) {
-                    uint64_t ref = pack_string_ref(table_id, static_cast<uint8_t>(in_col_idx),
-                        static_cast<uint32_t>(page_idx), 0);
-                    dest.append_varchar(ref);
-                    ++row_idx;
-                    break;
-                }
-                if (num_rows == 0xfffe) {
-                    break;
-                }
-
-                auto*          offset   = reinterpret_cast<uint16_t*>(page + 4);
-                size_t         data_idx = 0;
-                const uint8_t* bitmap   = page + PAGE_SIZE - (num_rows + 7) / 8;
-                for (uint16_t i = 0; i < num_rows; ++i) {
-                    if (get_bitmap_vt(bitmap, i)) {
-                        uint16_t end_offset = offset[data_idx++];
-                        uint64_t ref        = pack_string_ref(table_id,
-                            static_cast<uint8_t>(in_col_idx), static_cast<uint32_t>(page_idx),
-                            end_offset);
-                        dest.append_varchar(ref);
-                    } else {
-                        dest.append_null();
-                    }
-                    ++row_idx;
-                }
-                break;
-            }
-            default:
-                throw std::runtime_error("scan_to_column_batch: unsupported type");
-            }
-        }
-
-        if (row_idx != table.num_rows) {
-            throw std::runtime_error("scan_to_column_batch: mismatched row count");
-        }
-    }
-
-    batch.set_row_count(table.num_rows);
-    return batch;
-}
-
-ColumnarTable build_columnar_from_batch(const ColumnBatch& batch,
-    const std::vector<DataType>&                           column_types,
-    const std::vector<ColumnarTable>&                      inputs) {
-    ValueTColumnarBuilder builder(column_types, inputs);
-    std::vector<value_t>  temp_row(column_types.size(), value_t::make_null());
-
-    for (size_t row = 0; row < batch.row_count; ++row) {
-        for (size_t col = 0; col < batch.columns.size(); ++col) {
-            temp_row[col] = batch.columns[col].value_at(row);
-        }
-        builder.append_row(temp_row);
-    }
-
-    if (batch.columns.empty()) {
-        for (size_t row = 0; row < batch.row_count; ++row) {
-            builder.append_row({});
-        }
-    }
-
-    return builder.finalize();
-}
-
-
 ColumnBatch execute_impl_columns(const Plan& plan, size_t node_idx);
 
 struct JoinAlgorithmColumns {
@@ -627,7 +517,7 @@ ColumnBatch execute_hash_join_columns(const Plan& plan, const JoinNode& join,
     auto left_batch  = execute_impl_columns(plan, left_idx);
     auto right_batch = execute_impl_columns(plan, right_idx);
 
-    ColumnBatch result_batch(extract_types(output_attrs));
+    ColumnBatch result_batch(column_batch_extract_types(output_attrs));
     JoinAlgorithmColumns join_algo{.build_left = join.build_left,
         .left = left_batch,
         .right = right_batch,
