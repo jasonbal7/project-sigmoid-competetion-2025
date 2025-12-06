@@ -9,9 +9,9 @@
 #include "value_t.h"
 
 struct ColumnPage {
-    static constexpr size_t kCapacity = 1024;
-    value_t data[kCapacity];
-    uint8_t null_bitmap[(kCapacity + 7) / 8]{};
+    static constexpr size_t page_size = 1024;
+    value_t data[page_size];
+    uint8_t null_bitmap[(page_size + 7) / 8]{};
     uint16_t count{0};
 
     void set_null(size_t idx) {
@@ -26,21 +26,21 @@ struct ColumnPage {
         return null_bitmap[idx / 8] & (1u << (idx % 8));
     }
 
-    bool full() const { return count >= kCapacity; }
+    bool full() const { return count >=  page_size; }
 };
 
 struct column_t {
     DataType type;
-    std::vector<std::unique_ptr<ColumnPage>> pages;
+    std::vector<ColumnPage> pages;
     size_t total_rows{0};
 
     explicit column_t(DataType type): type(type) {}
 
     ColumnPage* ensure_back_page() {
-        if (pages.empty() || pages.back()->full()) {
-            pages.emplace_back(std::make_unique<ColumnPage>());
+        if (pages.empty() || pages.back().full()) {
+            pages.emplace_back();
         }
-        return pages.back().get();
+        return &pages.back();
     }
 
     void append(value_t val) {
