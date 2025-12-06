@@ -37,6 +37,8 @@ struct JoinAlgorithm {
             HopscotchHash<T, std::vector<size_t>> hash_table(capacity);
         #elif defined(HASH_STD)
             std::unordered_map<T, std::vector<size_t>> hash_table;
+        #else
+            std::unordered_map<T, std::vector<size_t>> hash_table;
         #endif
 
 
@@ -464,7 +466,8 @@ struct JoinAlgorithmColumns {
             auto     existing = hash_table.find(key);
             if (existing == hash_table.end()) {
                 hash_table.emplace(key, std::vector<size_t>{idx});
-            } else {
+            }
+            else {
                 existing->second.push_back(idx);
             }
         }
@@ -479,7 +482,8 @@ struct JoinAlgorithmColumns {
                     if (out_idx < results.columns.size()) {
                         results.columns[out_idx].append(val);
                     }
-                } else {
+                }
+                else {
                     size_t right_col_idx = col_idx - left_width;
                     value_t val = right.columns[right_col_idx].value_at(right_idx);
                     if (out_idx < results.columns.size()) {

@@ -17,17 +17,23 @@ struct ColumnPage {
 
     void set_null(size_t idx) 
     {
-        null_bitmap[idx / 8] |= (1u << (idx % 8));
+        size_t byte_idx = idx / 8;
+        size_t bit_idx  = idx % 8;
+        null_bitmap[byte_idx] |= (1u << bit_idx);
     }
 
     void clear_null(size_t idx) 
     {
-        null_bitmap[idx / 8] &= ~(1u << (idx % 8));
+        size_t byte_idx = idx / 8;
+        size_t bit_idx  = idx % 8;
+        null_bitmap[byte_idx] &= ~(1u << bit_idx);
     }
 
     bool is_null(size_t idx) const 
     {
-        return null_bitmap[idx / 8] & (1u << (idx % 8));
+        size_t byte_idx = idx / 8;
+        size_t bit_idx  = idx % 8;
+        return null_bitmap[byte_idx] & (1u << bit_idx);
     }
 
     bool full() const { return count >=  page_size; }
@@ -40,7 +46,8 @@ struct column_t {
 
     explicit column_t(DataType type): type(type) {}
 
-    ColumnPage* ensure_back_page() {
+    ColumnPage* ensure_back_page() 
+    {
         if (pages.empty() || pages.back().full()) {
             pages.emplace_back();
         }
@@ -69,9 +76,9 @@ struct column_t {
 
     void append_null() { append(value_t::make_null()); }
 
-    value_t value_at(size_t row_idx) const {
-        if (row_idx >= total_rows) 
-        {
+    value_t value_at(size_t row_idx) const 
+    {
+        if (row_idx >= total_rows) {
             throw std::out_of_range("column_t::value_at row_idx out of range");
         }
         size_t page_idx = row_idx / ColumnPage::page_size;
@@ -129,8 +136,9 @@ struct ColumnBatch {
     void set_row_count(size_t count) { row_count = count; }
 };
 
-inline std::vector<DataType> column_batch_extract_types(
-    const std::vector<std::tuple<size_t, DataType>>& attrs) {
+inline std::vector<DataType> column_batch_extract_types
+(const std::vector<std::tuple<size_t, DataType>>& attrs) 
+{
     std::vector<DataType> types;
     types.reserve(attrs.size());
     for (const auto& attr : attrs) {
@@ -139,9 +147,9 @@ inline std::vector<DataType> column_batch_extract_types(
     return types;
 }
 
-inline ColumnBatch scan_to_column_batch(const ColumnarTable& table,
-    const std::vector<std::tuple<size_t, DataType>>& output_attrs,
-    size_t                                           table_id) {
+inline ColumnBatch scan_to_column_batch
+(const ColumnarTable& table, const std::vector<std::tuple<size_t, DataType>>& output_attrs, size_t table_id) 
+{
     ColumnBatch batch(column_batch_extract_types(output_attrs));
 
     if (output_attrs.empty()) {
@@ -151,8 +159,8 @@ inline ColumnBatch scan_to_column_batch(const ColumnarTable& table,
 
     for (size_t column_idx = 0; column_idx < output_attrs.size(); ++column_idx) {
         size_t in_col_idx = std::get<0>(output_attrs[column_idx]);
-        auto&  column     = table.columns[in_col_idx];
-        column_t& dest    = batch.columns[column_idx];
+        auto&  column = table.columns[in_col_idx];
+        column_t& dest = batch.columns[column_idx];
 
         size_t row_idx = 0;
         for (size_t page_idx = 0; page_idx < column.pages.size(); ++page_idx) {
@@ -161,13 +169,14 @@ inline ColumnBatch scan_to_column_batch(const ColumnarTable& table,
 
             switch (column.type) {
             case DataType::INT32: {
-                auto*          data_begin = reinterpret_cast<int32_t*>(page + 4);
-                size_t         data_idx   = 0;
-                const uint8_t* bitmap     = page + PAGE_SIZE - (num_rows + 7) / 8;
+                auto* data_begin = reinterpret_cast<int32_t*>(page + 4);
+                size_t data_idx = 0;
+                const uint8_t* bitmap = page + PAGE_SIZE - (num_rows + 7) / 8;
                 for (uint16_t i = 0; i < num_rows; ++i) {
                     if (get_bitmap_vt(bitmap, i)) {
                         dest.append_int32(data_begin[data_idx++]);
-                    } else {
+                    } 
+                    else {
                         dest.append_null();
                     }
                     ++row_idx;
@@ -186,17 +195,18 @@ inline ColumnBatch scan_to_column_batch(const ColumnarTable& table,
                     break;
                 }
 
-                auto*          offset   = reinterpret_cast<uint16_t*>(page + 4);
-                size_t         data_idx = 0;
-                const uint8_t* bitmap   = page + PAGE_SIZE - (num_rows + 7) / 8;
+                auto* offset = reinterpret_cast<uint16_t*>(page + 4);
+                size_t data_idx = 0;
+                const uint8_t* bitmap = page + PAGE_SIZE - (num_rows + 7) / 8;
                 for (uint16_t i = 0; i < num_rows; ++i) {
                     if (get_bitmap_vt(bitmap, i)) {
                         uint16_t end_offset = offset[data_idx++];
-                        uint64_t ref        = pack_string_ref(table_id,
+                        uint64_t ref = pack_string_ref(table_id,
                             static_cast<uint8_t>(in_col_idx), static_cast<uint32_t>(page_idx),
                             end_offset);
                         dest.append_varchar(ref);
-                    } else {
+                    } 
+                    else {
                         dest.append_null();
                     }
                     ++row_idx;
@@ -217,9 +227,9 @@ inline ColumnBatch scan_to_column_batch(const ColumnarTable& table,
     return batch;
 }
 
-inline ColumnarTable build_columnar_from_batch(const ColumnBatch& batch,
-    const std::vector<DataType>&                           column_types,
-    const std::vector<ColumnarTable>&                      inputs) {
+inline ColumnarTable build_columnar_from_batch
+(const ColumnBatch& batch,const std::vector<DataType>& column_types, const std::vector<ColumnarTable>& inputs) 
+{
     ValueTColumnarBuilder builder(column_types, inputs);
     std::vector<value_t>  temp_row(column_types.size(), value_t::make_null());
 

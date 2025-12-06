@@ -6,14 +6,16 @@
 
 using namespace Contest;
 
-static Table table_from_columnar(const ColumnarTable& ct) {
+static Table table_from_columnar(const ColumnarTable& ct) 
+{
     return Table::from_columnar(ct);
 }
 
 // -----------------------------------------------------------
 // 1. INT32-ONLY SCAN TEST
 // -----------------------------------------------------------
-TEST_CASE("ValueT → Columnar: INT32-only scan", "[valuet][scan]") {
+TEST_CASE("ValueT → Columnar: INT32-only scan", "[valuet][scan]") 
+{
     Plan plan;
 
     // Create scan node for table 0
@@ -47,7 +49,8 @@ TEST_CASE("ValueT → Columnar: INT32-only scan", "[valuet][scan]") {
 // -----------------------------------------------------------
 // 2. VARCHAR-ONLY SCAN TEST
 // -----------------------------------------------------------
-TEST_CASE("ValueT → Columnar: VARCHAR-only scan", "[valuet][scan][varchar]") {
+TEST_CASE("ValueT → Columnar: VARCHAR-only scan", "[valuet][scan][varchar]") 
+{
     Plan plan;
 
     plan.new_scan_node(0, {{0, DataType::VARCHAR}});
@@ -86,7 +89,8 @@ TEST_CASE("ValueT → Columnar: VARCHAR-only scan", "[valuet][scan][varchar]") {
 // -----------------------------------------------------------
 // 3. MIXED JOIN TEST (INT32 JOIN ON KEY, RETURNING (INT32, VARCHAR))
 // -----------------------------------------------------------
-TEST_CASE("ValueT → Columnar: join with mixed columns", "[valuet][join]") {
+TEST_CASE("ValueT → Columnar: join with mixed columns", "[valuet][join]") 
+{
     Plan plan;
 
     plan.new_scan_node(0, {{0, DataType::INT32}, {1, DataType::VARCHAR}});
