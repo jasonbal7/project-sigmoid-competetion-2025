@@ -307,47 +307,47 @@ struct JoinAlgorithmVt {
 
 
 //no longer needed 
-static std::vector<std::vector<Data>> value_t_rows_to_Data
-(const ExecuteResultVt& rows, const std::vector<ColumnarTable>& inputs)
-{
-    std::vector<std::vector<Data>> materialized;
-    materialized.reserve(rows.size());
+// static std::vector<std::vector<Data>> value_t_rows_to_Data
+// (const ExecuteResultVt& rows, const std::vector<ColumnarTable>& inputs)
+// {
+//     std::vector<std::vector<Data>> materialized;
+//     materialized.reserve(rows.size());
 
-    for (const auto& row : rows) {
-        std::vector<Data> converted;
-        converted.reserve(row.size());
-        for (const auto& val : row) {
-            if (val.is_null()) {
-                converted.emplace_back(std::monostate{});
-            }
-            else if (val.is_int32()) {
-                converted.emplace_back(val.get_int32());
-            }
-            else if (val.is_varchar()) {
-                uint64_t packed_ref = val.get_string_ref();
-                uint16_t table_id;
-                uint8_t column_id;
-                uint32_t page_idx;
-                uint16_t offset;
-                unpack_string_ref(packed_ref, table_id, column_id, page_idx, offset);
-                (void)column_id;
-                (void)page_idx;
-                (void)offset;
-                if (table_id >= inputs.size()) {
-                    throw std::runtime_error("value_t_rows_to_data: table_id out of range");
-                }
-                std::string str = materialize_string(inputs[table_id], packed_ref);
-                converted.emplace_back(std::move(str));
-            }
-            else {
-                throw std::runtime_error("value_t_rows_to_data: unsupported value_t tag");
-            }
-        }
-        materialized.push_back(std::move(converted));
-    }
+//     for (const auto& row : rows) {
+//         std::vector<Data> converted;
+//         converted.reserve(row.size());
+//         for (const auto& val : row) {
+//             if (val.is_null()) {
+//                 converted.emplace_back(std::monostate{});
+//             }
+//             else if (val.is_int32()) {
+//                 converted.emplace_back(val.get_int32());
+//             }
+//             else if (val.is_varchar()) {
+//                 uint64_t packed_ref = val.get_string_ref();
+//                 uint16_t table_id;
+//                 uint8_t column_id;
+//                 uint32_t page_idx;
+//                 uint16_t offset;
+//                 unpack_string_ref(packed_ref, table_id, column_id, page_idx, offset);
+//                 (void)column_id;
+//                 (void)page_idx;
+//                 (void)offset;
+//                 if (table_id >= inputs.size()) {
+//                     throw std::runtime_error("value_t_rows_to_data: table_id out of range");
+//                 }
+//                 std::string str = materialize_string(inputs[table_id], packed_ref);
+//                 converted.emplace_back(std::move(str));
+//             }
+//             else {
+//                 throw std::runtime_error("value_t_rows_to_data: unsupported value_t tag");
+//             }
+//         }
+//         materialized.push_back(std::move(converted));
+//     }
 
-    return materialized;
-}
+//     return materialized;
+// }
 
 ExecuteResultVt execute_hash_join_vt
 (const Plan& plan, const JoinNode& join, const std::vector<std::tuple<size_t, DataType>>& output_attrs)

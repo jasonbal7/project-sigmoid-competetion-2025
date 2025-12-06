@@ -292,35 +292,35 @@ static inline std::string materialize_string(const ColumnarTable& table, uint64_
 }
 
 //value_t to variant Data conversion (dont use it anymore)
-inline std::vector<std::vector<Data>> value_t_to_variant
-(const std::vector<std::vector<value_t>>& input, const ColumnarTable& table)
-{
-    std::vector<std::vector<Data>> results;
-    results.reserve(input.size());
+// inline std::vector<std::vector<Data>> value_t_to_variant
+// (const std::vector<std::vector<value_t>>& input, const ColumnarTable& table)
+// {
+//     std::vector<std::vector<Data>> results;
+//     results.reserve(input.size());
 
-    for (const auto& row: input) {
-        std::vector<Data> new_row;
-        new_row.reserve(row.size());
-        for (const auto& val: row) {
-            if (val.is_null()) {
-                new_row.emplace_back(std::monostate{});
-            }
-            else if (val.is_int32()) {
-                new_row.emplace_back(val.get_int32());
-            }
-            else if (val.is_varchar()) {
-                uint64_t packed_ref = val.get_string_ref();
-                std::string str = materialize_string(table, packed_ref);
-                new_row.emplace_back(std::move(str));
-            }
-            else {
-                throw std::runtime_error("value_t_to_variant: unknown value_type");
-            }
-        }
-        results.push_back(std::move(new_row));
-    }
-    return results;
-}
+//     for (const auto& row: input) {
+//         std::vector<Data> new_row;
+//         new_row.reserve(row.size());
+//         for (const auto& val: row) {
+//             if (val.is_null()) {
+//                 new_row.emplace_back(std::monostate{});
+//             }
+//             else if (val.is_int32()) {
+//                 new_row.emplace_back(val.get_int32());
+//             }
+//             else if (val.is_varchar()) {
+//                 uint64_t packed_ref = val.get_string_ref();
+//                 std::string str = materialize_string(table, packed_ref);
+//                 new_row.emplace_back(std::move(str));
+//             }
+//             else {
+//                 throw std::runtime_error("value_t_to_variant: unknown value_type");
+//             }
+//         }
+//         results.push_back(std::move(new_row));
+//     }
+//     return results;
+// }
 
 
 
@@ -344,7 +344,7 @@ struct ValueTInt32Writer {
         inserter.insert(val.get_int32());
     }
 
-    void finalize() { inserter.finalize(); }
+    void finalize() { inserter.finalize(); }            //save page from column inserter functon
 };
 
 
@@ -381,7 +381,7 @@ struct ValueTVarcharWriter {
         inserter.insert(materialized);
     }
 
-    void finalize() { inserter.finalize(); }
+    void finalize() { inserter.finalize(); }        //save page from column inserter functon
 };
 
 using ValueTWriter = std::variant<ValueTInt32Writer, ValueTVarcharWriter>;
