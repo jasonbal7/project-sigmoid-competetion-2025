@@ -122,7 +122,7 @@ inline bool get_bitmap_vt(const uint8_t* bitmap, uint16_t idx)
 
 
 //function performs a table scan and return materialized rows as value_t
-//similar to copy_scan in table.cpp but returns value_t instead of Data
+//similar to copy_scan in build_table.cpp but returns value_t instead of Data
 inline std::vector<std::vector<value_t>> copy_scan_vt(
     const ColumnarTable& table, 
     const std::vector<std::tuple<size_t, DataType>>& output_attrs,
@@ -299,39 +299,6 @@ static inline std::string materialize_string(const ColumnarTable& table, uint64_
     return std::string(char_begin + start_offset, str_length);
 }
 
-//value_t to variant Data conversion (dont use it anymore)
-// inline std::vector<std::vector<Data>> value_t_to_variant
-// (const std::vector<std::vector<value_t>>& input, const ColumnarTable& table)
-// {
-//     std::vector<std::vector<Data>> results;
-//     results.reserve(input.size());
-
-//     for (const auto& row: input) {
-//         std::vector<Data> new_row;
-//         new_row.reserve(row.size());
-//         for (const auto& val: row) {
-//             if (val.is_null()) {
-//                 new_row.emplace_back(std::monostate{});
-//             }
-//             else if (val.is_int32()) {
-//                 new_row.emplace_back(val.get_int32());
-//             }
-//             else if (val.is_varchar()) {
-//                 uint64_t packed_ref = val.get_string_ref();
-//                 std::string str = materialize_string(table, packed_ref);
-//                 new_row.emplace_back(std::move(str));
-//             }
-//             else {
-//                 throw std::runtime_error("value_t_to_variant: unknown value_type");
-//             }
-//         }
-//         results.push_back(std::move(new_row));
-//     }
-//     return results;
-// }
-
-
-
 //Functions and structs to help build ColumnarTable from value_t rows
 //for int32
 struct ValueTInt32Writer {
@@ -455,3 +422,80 @@ inline ColumnarTable build_columnar_from_value_t(
     }
     return builder.finalize();
 }
+
+
+
+//functions to test thge conversion between value_t and Data
+//value_t to variant Data conversion (dont use it anymore)
+// inline std::vector<std::vector<Data>> value_t_to_variant
+// (const std::vector<std::vector<value_t>>& input, const ColumnarTable& table)
+// {
+//     std::vector<std::vector<Data>> results;
+//     results.reserve(input.size());
+
+//     for (const auto& row: input) {
+//         std::vector<Data> new_row;
+//         new_row.reserve(row.size());
+//         for (const auto& val: row) {
+//             if (val.is_null()) {
+//                 new_row.emplace_back(std::monostate{});
+//             }
+//             else if (val.is_int32()) {
+//                 new_row.emplace_back(val.get_int32());
+//             }
+//             else if (val.is_varchar()) {
+//                 uint64_t packed_ref = val.get_string_ref();
+//                 std::string str = materialize_string(table, packed_ref);
+//                 new_row.emplace_back(std::move(str));
+//             }
+//             else {
+//                 throw std::runtime_error("value_t_to_variant: unknown value_type");
+//             }
+//         }
+//         results.push_back(std::move(new_row));
+//     }
+//     return results;
+// }
+
+//no longer needed 
+// static std::vector<std::vector<Data>> value_t_rows_to_Data
+// (const ExecuteResultVt& rows, const std::vector<ColumnarTable>& inputs)
+// {
+//     std::vector<std::vector<Data>> materialized;
+//     materialized.reserve(rows.size());
+
+//     for (const auto& row : rows) {
+//         std::vector<Data> converted;
+//         converted.reserve(row.size());
+//         for (const auto& val : row) {
+//             if (val.is_null()) {
+//                 converted.emplace_back(std::monostate{});
+//             }
+//             else if (val.is_int32()) {
+//                 converted.emplace_back(val.get_int32());
+//             }
+//             else if (val.is_varchar()) {
+//                 uint64_t packed_ref = val.get_string_ref();
+//                 uint16_t table_id;
+//                 uint8_t column_id;
+//                 uint32_t page_idx;
+//                 uint16_t offset;
+//                 unpack_string_ref(packed_ref, table_id, column_id, page_idx, offset);
+//                 (void)column_id;
+//                 (void)page_idx;
+//                 (void)offset;
+//                 if (table_id >= inputs.size()) {
+//                     throw std::runtime_error("value_t_rows_to_data: table_id out of range");
+//                 }
+//                 std::string str = materialize_string(inputs[table_id], packed_ref);
+//                 converted.emplace_back(std::move(str));
+//             }
+//             else {
+//                 throw std::runtime_error("value_t_rows_to_data: unsupported value_t tag");
+//             }
+//         }
+//         materialized.push_back(std::move(converted));
+//     }
+
+//     return materialized;
+// }

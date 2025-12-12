@@ -9,10 +9,12 @@
 #include "plan.h"
 #include "value_t.h"
 
+//physical storage page for a column
 struct ColumnPage {
-    static constexpr size_t page_size = 1024;
-    value_t data[page_size];
-    uint8_t null_bitmap[(page_size + 7) / 8]{};
+    
+    static constexpr size_t page_size = 1024;           
+    value_t data[page_size];                                    //value_t is 64 bits * 1024 = 8KB
+    uint8_t null_bitmap[(page_size + 7) / 8]{};                 //bitmap for null values
     uint16_t count{0};
 
     void set_null(size_t idx) 
@@ -39,7 +41,10 @@ struct ColumnPage {
     bool full() const { return count >=  page_size; }
 };
 
+
+//this represents a column in a columnar table
 struct column_t {
+
     DataType type;
     std::vector<ColumnPage> pages;
     size_t total_rows{0};
@@ -99,6 +104,7 @@ struct column_t {
 };
 
 struct ColumnBatch {
+
     std::vector<column_t> columns;
     size_t row_count{0};
 
@@ -136,6 +142,7 @@ struct ColumnBatch {
     void set_row_count(size_t count) { row_count = count; }
 };
 
+//Pull the logical output types out of (input_idx, type) tuples so we can size the batch
 inline std::vector<DataType> column_batch_extract_types
 (const std::vector<std::tuple<size_t, DataType>>& attrs) 
 {
@@ -150,6 +157,7 @@ inline std::vector<DataType> column_batch_extract_types
 inline ColumnBatch scan_to_column_batch
 (const ColumnarTable& table, const std::vector<std::tuple<size_t, DataType>>& output_attrs, size_t table_id) 
 {
+    //presize destination columns to match the logical output schema
     ColumnBatch batch(column_batch_extract_types(output_attrs));
 
     if (output_attrs.empty()) {
@@ -158,6 +166,7 @@ inline ColumnBatch scan_to_column_batch
     }
 
     for (size_t column_idx = 0; column_idx < output_attrs.size(); ++column_idx) {
+        //map the logical column to the physical column in the input table
         size_t in_col_idx = std::get<0>(output_attrs[column_idx]);
         auto&  column = table.columns[in_col_idx];
         column_t& dest = batch.columns[column_idx];
@@ -169,6 +178,7 @@ inline ColumnBatch scan_to_column_batch
 
             switch (column.type) {
             case DataType::INT32: {
+                //int32 payload starting at offset 4, bitmap at end of page marks NULLs
                 auto* data_begin = reinterpret_cast<int32_t*>(page + 4);
                 size_t data_idx = 0;
                 const uint8_t* bitmap = page + PAGE_SIZE - (num_rows + 7) / 8;
@@ -184,6 +194,7 @@ inline ColumnBatch scan_to_column_batch
                 break;
             }
             case DataType::VARCHAR: {
+                //sentinel pages (0xFFFF/0xFFFE) denote long-string chunks
                 if (num_rows == 0xffff) {
                     uint64_t ref = pack_string_ref(table_id, static_cast<uint8_t>(in_col_idx),
                         static_cast<uint32_t>(page_idx), 0);
@@ -195,6 +206,7 @@ inline ColumnBatch scan_to_column_batch
                     break;
                 }
 
+                //normal page: offsets array followed by the character blob
                 auto* offset = reinterpret_cast<uint16_t*>(page + 4);
                 size_t data_idx = 0;
                 const uint8_t* bitmap = page + PAGE_SIZE - (num_rows + 7) / 8;
@@ -230,6 +242,7 @@ inline ColumnBatch scan_to_column_batch
 inline ColumnarTable build_columnar_from_batch
 (const ColumnBatch& batch,const std::vector<DataType>& column_types, const std::vector<ColumnarTable>& inputs) 
 {
+    //rematerialize the batched value_t rows via the same writer pipeline used by scans
     ValueTColumnarBuilder builder(column_types, inputs);
     std::vector<value_t>  temp_row(column_types.size(), value_t::make_null());
 

@@ -214,8 +214,6 @@ void* build_context() {
 
 void destroy_context([[maybe_unused]] void* context) {}
 
- // new namespace contest
-
 
 using ExecuteResultVt = std::vector<std::vector<value_t>>;
 ExecuteResultVt execute_impl_vt(const Plan& plan, size_t node_idx);
@@ -251,6 +249,7 @@ struct JoinAlgorithmVt {
             hash_table.reserve(build_side.size() * 2 + 1);
         #endif
 
+        //read a value from value_t row at idx and extract int32_t key
         auto extract_key = [](const std::vector<value_t>& row, size_t idx, int32_t& out) {
             if (idx >= row.size()) {
                 throw std::runtime_error("Join key index out of range");
@@ -263,7 +262,7 @@ struct JoinAlgorithmVt {
             return true;
         };
 
-        // Build phase
+        //Build phase
         for (size_t idx = 0; idx < build_side.size(); ++idx) {
             int32_t key;
             if (!extract_key(build_side[idx], build_key_idx, key)) {
@@ -272,12 +271,13 @@ struct JoinAlgorithmVt {
             auto existing = hash_table.find(key);
             if (existing == hash_table.end()) {
                 hash_table.emplace(key, std::vector<size_t>{idx});
-            } else {
+            }
+            else {
                 existing->second.push_back(idx);
             }
         }
 
-        // Probe phase
+        //Probe phase
         for (size_t probe_idx = 0; probe_idx < probe_side.size(); ++probe_idx) {
             int32_t key;
             if (!extract_key(probe_side[probe_idx], probe_key_idx, key)) {
@@ -298,7 +298,8 @@ struct JoinAlgorithmVt {
                 for (auto [col_idx, _] : output_attrs) {
                     if (col_idx < left_row.size()) {
                         new_row.push_back(left_row[col_idx]);
-                    } else {
+                    }
+                    else {
                         new_row.push_back(right_row[col_idx - left_row.size()]);
                     }
                 }
@@ -307,50 +308,6 @@ struct JoinAlgorithmVt {
         }
     }
 };
-
-
-//no longer needed 
-// static std::vector<std::vector<Data>> value_t_rows_to_Data
-// (const ExecuteResultVt& rows, const std::vector<ColumnarTable>& inputs)
-// {
-//     std::vector<std::vector<Data>> materialized;
-//     materialized.reserve(rows.size());
-
-//     for (const auto& row : rows) {
-//         std::vector<Data> converted;
-//         converted.reserve(row.size());
-//         for (const auto& val : row) {
-//             if (val.is_null()) {
-//                 converted.emplace_back(std::monostate{});
-//             }
-//             else if (val.is_int32()) {
-//                 converted.emplace_back(val.get_int32());
-//             }
-//             else if (val.is_varchar()) {
-//                 uint64_t packed_ref = val.get_string_ref();
-//                 uint16_t table_id;
-//                 uint8_t column_id;
-//                 uint32_t page_idx;
-//                 uint16_t offset;
-//                 unpack_string_ref(packed_ref, table_id, column_id, page_idx, offset);
-//                 (void)column_id;
-//                 (void)page_idx;
-//                 (void)offset;
-//                 if (table_id >= inputs.size()) {
-//                     throw std::runtime_error("value_t_rows_to_data: table_id out of range");
-//                 }
-//                 std::string str = materialize_string(inputs[table_id], packed_ref);
-//                 converted.emplace_back(std::move(str));
-//             }
-//             else {
-//                 throw std::runtime_error("value_t_rows_to_data: unsupported value_t tag");
-//             }
-//         }
-//         materialized.push_back(std::move(converted));
-//     }
-
-//     return materialized;
-// }
 
 ExecuteResultVt execute_hash_join_vt
 (const Plan& plan, const JoinNode& join, const std::vector<std::tuple<size_t, DataType>>& output_attrs)
@@ -375,7 +332,6 @@ ExecuteResultVt execute_hash_join_vt
     join_algo.run_int32();
     return results;
 }
-
 
 ExecuteResultVt execute_scan_vt
 (const Plan& plan, const ScanNode& scan, std::vector<std::tuple<size_t, DataType>> output_attrs) 
@@ -412,14 +368,12 @@ ExecuteResultVt execute_impl_vt(const Plan& plan, size_t node_idx)
 //     auto result_types = plan.nodes[plan.root].output_attrs
 //         | views::transform([](const auto& attr) { return std::get<1>(attr); })
 //         | ranges::to<std::vector<DataType>>();
-
-//     //previsous code to test the decode and encode from the value_t to Data and back
-//     //auto materialized_rows = value_t_rows_to_Data(result_vt, plan.inputs);
-//     //Table table{std::move(materialized_rows), std::move(result_types)};
-//     //return table.to_columnar();
+        
 //     return build_columnar_from_value_t(result_vt, result_types, plan.inputs);
 // }
 
+
+//Part B: execute using columnar batches directly
 ColumnBatch execute_impl_columns(const Plan& plan, size_t node_idx);
 
 struct JoinAlgorithmColumns {
