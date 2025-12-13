@@ -14,17 +14,16 @@
 // ------------------------------------------------------------
 //
 // Layout (54 bits total used for string refs):
-//
-//  bits 61..50 : table_id   (12 bits)
-//  bits 49..42 : column_id  ( 8 bits)
-//  bits 41..24 : page_idx   (18 bits)
-//  bits 23..8  : offset     (16 bits)
-//
-// Remaining payload bits stay unused for now.
-// Compatible with SIGMOD requirements (< 64 bits).
-//
+// 
+//  bits 61..50 : table_id   (12 bits)      $4,095$
+//  bits 49..42 : column_id  ( 8 bits)      $255$
+//  bits 41..24 : page_idx   (18 bits)      $262,143$
+//  bits 23..8  : offset     (16 bits)      $65,535$
+//  bits 7..0   : unused (must be zero) (works with value_t layout)
 // ------------------------------------------------------------
 
+
+//returns packed string reference as uint64_t
 static inline 
 uint64_t pack_string_ref(uint16_t table_id, uint8_t column_id, uint32_t page_idx, uint16_t offset) 
 {
@@ -33,7 +32,7 @@ uint64_t pack_string_ref(uint16_t table_id, uint8_t column_id, uint32_t page_idx
     uint64_t p = (uint64_t)page_idx & 0x03FFFFu;    // 18 bits
     uint64_t o = (uint64_t)offset & 0x0FFFFu;       // 16 bits
 
-    return (t << 42) | (c << 34) | (p << 16) | o;
+    return (t << 42) | (c << 34) | (p << 16) | o;   
 }
 
 // ------------------------------------------------------------
@@ -69,7 +68,7 @@ enum class value_type : uint8_t {
 // ------------------------------------------------------------
 
 struct value_t {
-    uint64_t raw{0};
+    uint64_t raw{0};                        //entire 64 bits
 
     value_type tag() const noexcept {           //0x3 unsigned long long 
         return (value_type)(raw & 0x3ull);      //extract lower 2 bits
@@ -79,27 +78,32 @@ struct value_t {
     bool is_int32() const noexcept { return tag() == value_type::Int32; }
     bool is_varchar() const noexcept { return tag() == value_type::VarcharRef; }
 
-    static value_t make_null() {
+    static value_t make_null() 
+    {
         return value_t{0ull};                   //set to 0
     }
 
-    static value_t make_int32(int32_t v) {
+    static value_t make_int32(int32_t v) 
+    {
         uint64_t payload = (uint64_t)(uint32_t)v;           //lower 32 bits
-        uint64_t tag = (uint64_t)value_type::Int32;
-        return value_t{ (payload << 2) | tag };
+        uint64_t tag = (uint64_t)value_type::Int32;         //01 
+        return value_t{ (payload << 2) | tag };             //shift left 2 and set tag     
     }
 
-    static value_t make_varchar(uint64_t packed_ref) {
-        uint64_t tag = (uint64_t)value_type::VarcharRef;
-        return value_t{ (packed_ref << 2) | tag };
+    static value_t make_varchar(uint64_t packed_ref) 
+    {
+        uint64_t tag = (uint64_t)value_type::VarcharRef;    //10
+        return value_t{ (packed_ref << 2) | tag };          //shift left 2 and set tag
     }
 
-    int32_t get_int32() const noexcept {
-        return (int32_t)(raw >> 2);
+    int32_t get_int32() const noexcept 
+    {
+        return (int32_t)(raw >> 2);     //conver to 32bit and shift right 2 to get original int32_t
     }
 
-    uint64_t get_string_ref() const noexcept {
-        return raw >> 2;   
+    uint64_t get_string_ref() const noexcept 
+    {
+        return raw >> 2;            //shift right 2 to get original packed string ref
     }
 };
 
@@ -107,7 +111,10 @@ static_assert(sizeof(value_t) == 8, "value_t must be exactly 64 bits");
 
 struct ColumnarTable;
 
-inline bool get_bitmap_vt(const uint8_t* bitmap, uint16_t idx) {
+
+//function used by the default bitmap implementation to get bit value
+inline bool get_bitmap_vt(const uint8_t* bitmap, uint16_t idx) 
+{
     auto byte_idx = idx / 8;
     auto bit      = idx % 8;
     return bitmap[byte_idx] & (1u << bit);
@@ -115,6 +122,7 @@ inline bool get_bitmap_vt(const uint8_t* bitmap, uint16_t idx) {
 
 
 //function performs a table scan and return materialized rows as value_t
+//similar to copy_scan in build_table.cpp but returns value_t instead of Data
 inline std::vector<std::vector<value_t>> copy_scan_vt(
     const ColumnarTable& table, 
     const std::vector<std::tuple<size_t, DataType>>& output_attrs,
@@ -134,15 +142,15 @@ inline std::vector<std::vector<value_t>> copy_scan_vt(
         for (size_t page_idx = 0; page_idx < column.pages.size(); ++page_idx) {
 
             auto* page = reinterpret_cast<uint8_t*>(column.pages[page_idx]->data);
-            uint16_t num_rows = *reinterpret_cast<uint16_t*>(page);
-            uint16_t num_non_nulls = *reinterpret_cast<uint16_t*>(page + 2);
-            const uint8_t* bitmap = (page + PAGE_SIZE - (num_rows + 7) / 8);
+            uint16_t num_rows = *reinterpret_cast<uint16_t*>(page);             //num_rows at offset 0
+            uint16_t num_non_nulls = *reinterpret_cast<uint16_t*>(page + 2);    //num_non_nulls at offset 2
+            const uint8_t* bitmap = (page + PAGE_SIZE - (num_rows + 7) / 8);    //bitmap at end of page
 
             switch (column.type) {
 
                 case DataType::INT32: {
 
-                    int32_t* data_begin = reinterpret_cast<int32_t*>(page + 4);
+                    int32_t* data_begin = reinterpret_cast<int32_t*>(page + 4);     //data begins at offset 4
                     size_t data_idx = 0;
                     
                     for (uint16_t i = 0; i < num_rows; ++i) {
@@ -160,7 +168,7 @@ inline std::vector<std::vector<value_t>> copy_scan_vt(
                     break;
                 }
                 case DataType::VARCHAR: {
-                    if (num_rows == 0xffff) {
+                    if (num_rows == 0xffff) {       //means this page holds a single long string
 
                         uint64_t ref = 
                         pack_string_ref(table_id, (uint8_t)in_col_idx, (uint32_t)page_idx, 0);
@@ -173,12 +181,12 @@ inline std::vector<std::vector<value_t>> copy_scan_vt(
                     }
 
                     //normal varchar page
-                    uint16_t* offset = reinterpret_cast<uint16_t*>(page + 4);
+                    uint16_t* offset = reinterpret_cast<uint16_t*>(page + 4);       //char begins at offset 4
                     size_t data_idx = 0;
                     
                     for (uint16_t i = 0; i < num_rows; ++i) {
                         if (get_bitmap_vt(bitmap, i)) {
-                            uint16_t end_offset = offset[data_idx++];
+                            uint16_t end_offset = offset[data_idx++];       //end offset for string
                             uint64_t ref = 
                             pack_string_ref(table_id, (uint8_t)in_col_idx, (uint32_t)page_idx, end_offset);
                             results[row_idx++][column_idx] = value_t::make_varchar(ref);
@@ -232,10 +240,10 @@ static inline std::string materialize_string(const ColumnarTable& table, uint64_
     uint8_t* page = reinterpret_cast<uint8_t*>(col.pages[page_idx]->data);
     uint16_t num_rows = *reinterpret_cast<uint16_t*>(page);
 
-    //CASE A: Long-string pages (first page)
+    //CASE A: long-string pages (first page)
     if (num_rows == 0xFFFF) {
 
-        std::string out;
+        std::string out;            //string to return for long pages
         uint32_t cur = page_idx;
         while (cur < col.pages.size()) {
 
@@ -291,39 +299,6 @@ static inline std::string materialize_string(const ColumnarTable& table, uint64_
     return std::string(char_begin + start_offset, str_length);
 }
 
-//value_t to variant Data conversion (dont use it anymore)
-inline std::vector<std::vector<Data>> value_t_to_variant
-(const std::vector<std::vector<value_t>>& input, const ColumnarTable& table)
-{
-    std::vector<std::vector<Data>> results;
-    results.reserve(input.size());
-
-    for (const auto& row: input) {
-        std::vector<Data> new_row;
-        new_row.reserve(row.size());
-        for (const auto& val: row) {
-            if (val.is_null()) {
-                new_row.emplace_back(std::monostate{});
-            }
-            else if (val.is_int32()) {
-                new_row.emplace_back(val.get_int32());
-            }
-            else if (val.is_varchar()) {
-                uint64_t packed_ref = val.get_string_ref();
-                std::string str = materialize_string(table, packed_ref);
-                new_row.emplace_back(std::move(str));
-            }
-            else {
-                throw std::runtime_error("value_t_to_variant: unknown value_type");
-            }
-        }
-        results.push_back(std::move(new_row));
-    }
-    return results;
-}
-
-
-
 //Functions and structs to help build ColumnarTable from value_t rows
 //for int32
 struct ValueTInt32Writer {
@@ -344,7 +319,7 @@ struct ValueTInt32Writer {
         inserter.insert(val.get_int32());
     }
 
-    void finalize() { inserter.finalize(); }
+    void finalize() { inserter.finalize(); }            //save page from column inserter functon
 };
 
 
@@ -381,7 +356,7 @@ struct ValueTVarcharWriter {
         inserter.insert(materialized);
     }
 
-    void finalize() { inserter.finalize(); }
+    void finalize() { inserter.finalize(); }        //save page from column inserter functon
 };
 
 using ValueTWriter = std::variant<ValueTInt32Writer, ValueTVarcharWriter>;
@@ -447,3 +422,80 @@ inline ColumnarTable build_columnar_from_value_t(
     }
     return builder.finalize();
 }
+
+
+
+//functions to test thge conversion between value_t and Data
+//value_t to variant Data conversion (dont use it anymore)
+// inline std::vector<std::vector<Data>> value_t_to_variant
+// (const std::vector<std::vector<value_t>>& input, const ColumnarTable& table)
+// {
+//     std::vector<std::vector<Data>> results;
+//     results.reserve(input.size());
+
+//     for (const auto& row: input) {
+//         std::vector<Data> new_row;
+//         new_row.reserve(row.size());
+//         for (const auto& val: row) {
+//             if (val.is_null()) {
+//                 new_row.emplace_back(std::monostate{});
+//             }
+//             else if (val.is_int32()) {
+//                 new_row.emplace_back(val.get_int32());
+//             }
+//             else if (val.is_varchar()) {
+//                 uint64_t packed_ref = val.get_string_ref();
+//                 std::string str = materialize_string(table, packed_ref);
+//                 new_row.emplace_back(std::move(str));
+//             }
+//             else {
+//                 throw std::runtime_error("value_t_to_variant: unknown value_type");
+//             }
+//         }
+//         results.push_back(std::move(new_row));
+//     }
+//     return results;
+// }
+
+//no longer needed 
+// static std::vector<std::vector<Data>> value_t_rows_to_Data
+// (const ExecuteResultVt& rows, const std::vector<ColumnarTable>& inputs)
+// {
+//     std::vector<std::vector<Data>> materialized;
+//     materialized.reserve(rows.size());
+
+//     for (const auto& row : rows) {
+//         std::vector<Data> converted;
+//         converted.reserve(row.size());
+//         for (const auto& val : row) {
+//             if (val.is_null()) {
+//                 converted.emplace_back(std::monostate{});
+//             }
+//             else if (val.is_int32()) {
+//                 converted.emplace_back(val.get_int32());
+//             }
+//             else if (val.is_varchar()) {
+//                 uint64_t packed_ref = val.get_string_ref();
+//                 uint16_t table_id;
+//                 uint8_t column_id;
+//                 uint32_t page_idx;
+//                 uint16_t offset;
+//                 unpack_string_ref(packed_ref, table_id, column_id, page_idx, offset);
+//                 (void)column_id;
+//                 (void)page_idx;
+//                 (void)offset;
+//                 if (table_id >= inputs.size()) {
+//                     throw std::runtime_error("value_t_rows_to_data: table_id out of range");
+//                 }
+//                 std::string str = materialize_string(inputs[table_id], packed_ref);
+//                 converted.emplace_back(std::move(str));
+//             }
+//             else {
+//                 throw std::runtime_error("value_t_rows_to_data: unsupported value_t tag");
+//             }
+//         }
+//         materialized.push_back(std::move(converted));
+//     }
+
+//     return materialized;
+// }
