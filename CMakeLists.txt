@@ -141,6 +141,11 @@ add_executable(test_column_t tests/column_t.cpp ${SIGMODPC_SRC})
 target_link_libraries(test_column_t PRIVATE re2 range-v3 fmt Catch2::Catch2WithMain)
 target_include_directories(test_column_t PRIVATE include)
 
+
+add_executable(test_unchained tests/test_unchained.cpp ${SIGMODPC_SRC})
+target_link_libraries(test_unchained PRIVATE re2 range-v3 fmt Catch2::Catch2WithMain)
+target_include_directories(test_unchained PRIVATE include)
+
 add_custom_target(tests
     DEPENDS 
         unit_tests 
@@ -149,6 +154,7 @@ add_custom_target(tests
         test_hopscotch
         test_value_t
         test_column_t
+        test_unchained
     COMMENT "Fast build target: builds main executables and all test executables"
 )
 
