@@ -11,9 +11,8 @@ static Table table_from_columnar(const ColumnarTable& ct)
     return Table::from_columnar(ct);
 }
 
-// -----------------------------------------------------------
-// 1. INT32-ONLY SCAN TEST
-// -----------------------------------------------------------
+
+//int 32 scan test 
 TEST_CASE("ValueT → Columnar: INT32-only scan", "[valuet][scan]") 
 {
     Plan plan;
@@ -46,9 +45,7 @@ TEST_CASE("ValueT → Columnar: INT32-only scan", "[valuet][scan]")
     REQUIRE(out.table() == expected);
 }
 
-// -----------------------------------------------------------
-// 2. VARCHAR-ONLY SCAN TEST
-// -----------------------------------------------------------
+//varchar scan test
 TEST_CASE("ValueT → Columnar: VARCHAR-only scan", "[valuet][scan][varchar]") 
 {
     Plan plan;
@@ -86,9 +83,7 @@ TEST_CASE("ValueT → Columnar: VARCHAR-only scan", "[valuet][scan][varchar]")
     REQUIRE(out.table() == expected);
 }
 
-// -----------------------------------------------------------
-// 3. MIXED JOIN TEST (INT32 JOIN ON KEY, RETURNING (INT32, VARCHAR))
-// -----------------------------------------------------------
+//value_t join test (varchar + int32)
 TEST_CASE("ValueT → Columnar: join with mixed columns", "[valuet][join]") 
 {
     Plan plan;
@@ -96,10 +91,10 @@ TEST_CASE("ValueT → Columnar: join with mixed columns", "[valuet][join]")
     plan.new_scan_node(0, {{0, DataType::INT32}, {1, DataType::VARCHAR}});
     plan.new_scan_node(1, {{0, DataType::INT32}, {1, DataType::VARCHAR}});
     plan.new_join_node(
-        true,              // build on left
+        true,              //build on left
         0, 1,
-        0, 0,              // join INT32 on col0 = col0
-        {{0, DataType::INT32}, {1, DataType::VARCHAR}} // output INT32 + left VARCHAR
+        0, 0,              //join INT32 on col0 = col0
+        {{0, DataType::INT32}, {1, DataType::VARCHAR}} //output INT32 + left VARCHAR
     );
 
     using namespace std::string_literals;
@@ -141,9 +136,8 @@ TEST_CASE("ValueT → Columnar: join with mixed columns", "[valuet][join]")
     REQUIRE(out.table() == expected);
 }
 
-// -----------------------------------------------------------
-// 4. NULL HANDLING TEST
-// -----------------------------------------------------------
+
+//null handling test
 TEST_CASE("ValueT → Columnar: NULL handling", "[valuet][null]") 
 {
     Plan plan;
@@ -177,12 +171,11 @@ TEST_CASE("ValueT → Columnar: NULL handling", "[valuet][null]")
     Table out = table_from_columnar(result);
 
     REQUIRE(out.table().size() == 4);
-    REQUIRE(out.table()[0][0].index() != std::variant_npos); // sanity check
+    REQUIRE(out.table()[0][0].index() != std::variant_npos); //sanity check
 }
 
-// -----------------------------------------------------------
-// 5. MATERIALIZE_STRING ROUND-TRIP (SHORT VARCHAR)
-// -----------------------------------------------------------
+
+//materialize_string function test
 TEST_CASE("ValueT materialize_string round-trip", "[valuet][materialize]") 
 {
     using namespace std::string_literals;
@@ -216,9 +209,8 @@ TEST_CASE("ValueT materialize_string round-trip", "[valuet][materialize]")
     REQUIRE(roundtrip.table() == expected_rows);
 }
 
-// -----------------------------------------------------------
-// 6. MATERIALIZE_STRING WITH LONG VARCHAR PAGES
-// -----------------------------------------------------------
+
+//edge case test for long varchar data pages
 TEST_CASE("ValueT materialize_string handles long VARCHAR pages", "[valuet][materialize][long]") 
 {
     using namespace std::string_literals;
@@ -254,9 +246,7 @@ TEST_CASE("ValueT materialize_string handles long VARCHAR pages", "[valuet][mate
     REQUIRE(roundtrip.table() == expected_rows);
 }
 
-// -----------------------------------------------------------
-// 7. VALUE_T BIT-PACK INVARIANTS
-// -----------------------------------------------------------
+//value_t tag and payload encoding test
 TEST_CASE("value_t encodes tags and payloads correctly", "[valuet][core][bitpack]") 
 {
     value_t null_val = value_t::make_null();
@@ -277,9 +267,7 @@ TEST_CASE("value_t encodes tags and payloads correctly", "[valuet][core][bitpack
     REQUIRE(str_val.get_string_ref() == packed);
 }
 
-// -----------------------------------------------------------
-// 8. PACK/UNPACK STRING REF BOUNDARIES
-// -----------------------------------------------------------
+//pack and unpack srtring ref tes 
 TEST_CASE("pack_string_ref round-trips boundary values", "[valuet][core][pack]") 
 {
     struct RefCase {
@@ -309,9 +297,7 @@ TEST_CASE("pack_string_ref round-trips boundary values", "[valuet][core][pack]")
     }
 }
 
-// -----------------------------------------------------------
-// 9. INT32 MULTI-PAGE COPY/BUILD ROUND-TRIP
-// -----------------------------------------------------------
+//test for copy_scan_vt with multipage int32 column
 TEST_CASE("copy_scan_vt handles INT32 columns spanning multiple pages", "[valuet][scan][multipage]") 
 {
     constexpr size_t row_count = 2300;
@@ -337,9 +323,8 @@ TEST_CASE("copy_scan_vt handles INT32 columns spanning multiple pages", "[valuet
     REQUIRE(roundtrip.table() == rows);
 }
 
-// -----------------------------------------------------------
-// 10. NULL HEAVY BUILDER ROUND-TRIP
-// -----------------------------------------------------------
+
+//null pattern preservation test
 TEST_CASE("build_columnar_from_value_t preserves NULL patterns", "[valuet][null][builder]") 
 {
     using namespace std::string_literals;
@@ -368,9 +353,7 @@ TEST_CASE("build_columnar_from_value_t preserves NULL patterns", "[valuet][null]
     REQUIRE(roundtrip.table() == rows);
 }
 
-// -----------------------------------------------------------
-// 11. ERROR PATH: UNKNOWN TABLE ID IN VARCHAR WRITER
-// -----------------------------------------------------------
+//handle unknown table ids in string refs
 TEST_CASE("ValueTVarcharWriter rejects unknown table ids", "[valuet][error]") 
 {
     std::vector<DataType> types{DataType::VARCHAR};
