@@ -17,7 +17,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Build only test_unchained_hash_ci
-        run: cmake --build build --target test_unchained_hash_ci -- -j
+        run: cmake --build build -- -j$(nproc) test_unchained
 
       - name: Run only test_unchained_hash_ci
-        run: ctest --test-dir build -R test_unchained_hash_ci --output-on-failure
+        run: ./build/bin/test_unchained
