@@ -10,6 +10,7 @@ public:
     struct Bucket {
         Key key;
         Value second;
+        uint64_t hash;
     };
 
     struct DirEntry {
@@ -55,11 +56,9 @@ public:
 
     void emplace(const Key& key, const Value& value) {
         uint64_t h = fast_hash(key);
-        size_t slot = (shift >= 64) ? 0 : (h >> shift); // safety, though shift now <= 63
-        temp_buckets[slot].push_back({key, value});
-        finalized = false; // any new insertion means we're not finalized
+        size_t slot = h >> shift;
+        temp_buckets[slot].push_back(Bucket{std::move(key), std::move(value), h});
     }
-
     /* ================= FINALIZE ================= */
 
     void finalize() {
@@ -72,7 +71,7 @@ public:
             uint16_t bloom = 0;
 
             for (auto& b : temp_buckets[i]) {
-                bloom |= bloom_bit(fast_hash(b.key));
+                bloom |= bloom_bit(b.hash);
                 buffer.push_back(std::move(b));
             }
 
@@ -88,7 +87,7 @@ public:
 
     Bucket* find(const Key& key) {
         uint64_t h = fast_hash(key);
-        size_t slot = (shift >= 64) ? 0 : (h >> shift);
+        size_t slot = h >> shift;
 
         // If not finalized, search only in temp_buckets
         if (!finalized || dir_size == 0) {
