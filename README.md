@@ -68,14 +68,36 @@ cuckoo: 293645 ms
 
 2ο ΠΑΡΑΔΟΤΕΟ:
 
+
+part A χρονος: 
+
+
 1 ΕΡΩΤΗΜΑ:
 
 ΣΤΟ ΠΡΩΤΟ ΕΡΩΤΗΜΑ ΧΡΗΣΙΜΟΠΟΙΗΣΑΜΕ ΕΝΑΝ 64 BIT ΑΡΙΘΜΟ ΟΠΟΥ ΤΑ ΤΕΛΕΥΤΑΙΑ 2 BIT (ΤΑ ΠΙΟ ΔΕΞΙΑ) ΕΙΝΑΙ ΓΙΑ ΝΑ ΔΗΛΩΣΟΥΝ ΤΙ ΘΑ ΑΝΑΠΑΡΙΣΤΑ ΑΥΤΟΣ Ο ΑΡΙΘΜΟΣ, ΠΧ ΑΝ ΕΙΝΑΙ ΙΝΤ32, VARCHAR Η NULL ΑΝΤΙΣΤΟΙΧΑ.
-
+ΓΙΑ ΤΗΝ ΑΝΑΠΑΡΑΣΤΑΣΗ VARCHAR ΧΡΗΣΙΜΟΠΟΙΟΥΜΕ ΤΑ ΥΠΟΛΟΙΠΑ 62 BIT, ΟΠΟΥ ΤΑ ΠΡΩΤΑ 12 ΑΠΟ ΑΡΙΣΤΕΡΑ ΕΙΝΑΙ ΓΙΑ ΤΟ TABLE_ID ΤΑ ΕΠΟΜΕΝΑ 8 ΓΙΑ COLUMN_ID ΤΑ ΥΠΟΛΟΙΠΑ 18 ΓΙΑ PAGE_IDX ΚΑΙ ΤΑ ΕΠΟΜΕΝΑ ΓΙΑ ΤΟ OFFSET ΠΟΥ ΔΗΛΩΝΕΙ ΤΗΝ ΘΕΣΗ ΤΟΥ STRING ΓΙΑ ΤΟ PAGE. Η COPY_SCAN_VT ΕΙΝΑΙ ΟΜΟΙΑ ΜΕ ΤΗΝ COPY_SCAN ΠΟΥ ΚΑΝΕΙ ΤΟ BASE SOLUTION ΜΕ ΤΗΝ ΔΙΑΦΟΡΑ ΟΤΙ ΕΠΙΣΤΡΕΦΕΙ ROWS ΣΕ VALUE_T. Η MATERIALIZE_STRING ΕΙΝΑΙ ΣΥΝΑΡΤΗΣΗ Η ΟΠΟΙΑ ΠΕΡΝΕΙ ΤΟ VALUE_T (64 BIT ΑΡΙΘΜΟ) ΚΑΙ ΕΠΙΣΤΡΕΦΕΙ ΤΟ VARCHAR ΠΟΥ ΑΝΑΠΑΡΙΣΤΑ.
+ΤΕΛΟΣ ΧΡΗΣΙΜΟΠΟΙΕΙΤΑΙ ΕΝΑΣ BUILDER ΓΙΑ ΝΑ ΦΤΙΑΞΕΙΣ ΤΟ COLUMNAR TABLE ΑΠΟ VALUE_T ROWS Ο ΟΠΟΙΟΣ ΔΕΧΕΤΑΙ ΙΝΤ32 ΚΑΙ VARCHAR ΟΠΩΣ ΛΕΕΙ Η ΕΚΦΩΝΗΣΗ.
 
 2 ΕΡΩΤΗΜΑ:
 
-Για το δεύτερο ερώτημα περάσαμε σε batch-based εκτέλεση με τον νέο αφηρημένο τύπο [column_t](include/column_t.h), ο οποίος αποθηκεύει value_t στοιχεία σε σελίδες 8KB με bitmap NULL. Η `scan_to_column_batch` υλοποιεί σάρωση ανά στήλη και δημιουργεί `ColumnBatch` έτοιμο για joins, ενώ η `build_columnar_from_batch` φροντίζει για το rematerialization όταν ολοκληρωθεί η εκτέλεση. Στη ροή [execute_impl_columns](src/execute.cpp) κρατάμε τα δεδομένα σε columnar μορφή, κτίζουμε hash-table με τον `UnchainedHash` για τα INT32 κλειδιά και προβάλλουμε μόνο τα ζητούμενα γνωρίσματα κάθε κόμβου, πετυχαίνοντας λιγότερα materializations και πιο cache-friendly joins. Τα αντίστοιχα tests βρίσκονται στο [tests/column_t.cpp](tests/column_t.cpp) και καλύπτουν INT32/VARCHAR scans και round-trip του builder.
+ΓΙΑ ΤΟ ΔΕΥΤΕΡΟ ΕΡΩΤΗΜΑ ΔΗΜΙΟΥΡΓΗΘΗΚΑΝ ΤΑ STRUCT: 
+
+ColumnPage: ΠΟΥ ΑΝΑΠΑΡΙΣΤΑ ΜΙΑ ΣΕΛΙΔΑ ΑΠΟ ΔΕΔΟΜΕΝΑ ΓΙΑ ΤΟ COLUMN Η ΟΠΟΙΑ ΠΕΡΝΕΙ VALUE_T ΔΕΔΟΜΕΝΑ 
+ΜΕΓΕΘΟΥΣ 1024 * 64 BITS = 8KB (ΣΑΝ ΤΟ DEFAULT SOLUTION). ΧΡΗΣΙΜΟΠΟΙΕΙ ΕΠΙΣΗΣ ΤΑ ΙΔΙΑ BITMAPS ΓΙΑ ΤΑ NULL VALUES.
+
+column_t: ΑΝΑΠΑΡΙΣΤΑ ΜΙΑ ΣΤΗΛΗ ΜΕ ΕΝΑ VECTOR ΑΠΟ ColumnPages ΚΑΙ ΤΟΝ ΤΥΠΟ ΤΩΝ ΔΕΔΟΜΕΝΩΝ ΚΑΙ ΤΟ ΣΥΝΟΛΟ ΤΩΝ ROWS (TOTAL_ROWS). ΠΑΡΟΜΟΙΑ ΜΕ ΤΟ STRUCT COLUMN ΤΟΥ DEFAULT SOLUTION.
+
+ColumnBatch: ΑΝΑΠΑΡΙΣΤΑ ΜΙΑ ΜΕΡΔΙΑ ΑΠΟ COLUMNS ΣΑΝ ΕΝΑ ΜΙΚΡΟ ColumnarTable.
+
+ΟΙ ΣΥΝΑΡΤΗΣΕΙΣ ΠΟΥ ΧΡΗΣΙΜΟΠΟΙΟΥΝΤΑΙ ΓΙΑ ΤΗΝ ΑΝΑΠΑΡΑΣΤΑΣΗ ΣΕ ColumnBatch ΕΙΝΑΙ:
+
+column_batch_extract_types: ΟΠΟΥ ΠΑΙΡΝΕΙ ΤΟ TYPE ΑΠΟ ΤΙΣ ΣΤΗΛΕΣ ΚΑΙ ΤΟ ΑΠΟΘΗΚΕΥΕΙ ΣΕ TUPLES
+
+scan_to_column_batch: ΟΠΟΥ ΣΚΑΝΑΡΕΙ ΕΝΑ PHYSICAL COLUMNARTABLE ΣΕ COLUMNARBATCH ΓΙΑ ΝΑ ΤΟ ΠΡΟΕΤΟΙΜΑΣΕΙ ΓΙΑ ΤΟ QUERRY ΠΟΥ ΘΑ ΤΡΕΞΕΙ.
+
+build_columnar_from_batch: ΟΠΟΥ ΠΑΙΡΝΕΙ ΕΝΑ COLUMNARBATCH ΚΑΙ ΤΟ ΚΑΝΕΙ MATERIALIZE ΞΑΝΑ ΣΕ ΕΝΑ COLUMNARTABLE. ΤΟ QUERRY ΕΧΕΙ ΤΡΕΞΕΙ ΚΑΙ ΤΟ ΑΠΟΤΕΛΕΣΜΑ ΕΙΝΑΙ ΣΤΟ COLUMNAR BATCH, ΤΟ ΕΠΙΣΤΡΕΦΕΙ ΣΕ ΚΑΝΟΝΙΚΗ ΜΟΡΦΗ COLUMNARTABLE ΓΙΑ ΤΟ ΕΠΟΜΕΝΟ JOIN, OPERATOR ETC.
+
+
 
 <!-- [![Review Assignment Due Date](https://classroom.github.com/assets/deadline-readme-button-22041afd0340ce965d47ae6ef1cefeee28c7c493a6346c4f15d667ab976d596c.svg)](https://classroom.github.com/a/gjaw_qSU)
 
