@@ -69,7 +69,9 @@ cuckoo: 293645 ms
 2ο ΠΑΡΑΔΟΤΕΟ:
 
 
-part A χρονος: 
+part A χρονος: Total runtime: 206935 ms
+part B χρονος: Total runtime: 103728 ms
+part C χρονος: Total runtime: 125470 ms
 
 
 1 ΕΡΩΤΗΜΑ:
