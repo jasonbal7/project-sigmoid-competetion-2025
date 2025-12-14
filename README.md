@@ -28,6 +28,8 @@ cmake --build build -- -j$(nproc) tests
 ./build/test_value_t
 ./build/test_column_t
 
+1o ΠΑΡΑΔΟΤΕΟ: 
+
 ΚΑΙ ΤΑ ΔΥΟ ΜΕΛΗ ΣΥΝΕΡΓΑΣΤΗΚΑΝ ΓΙΑ ΤΗΝ ΥΛΟΠΟΙΗΣΗ ΤΩΝ 3 ΑΛΓΟΡΙΘΜΩΝ. Ο ROBINHOOD ΚΑΙ Ο CUCKOO ΥΛΟΠΟΙΗΘΗΚΑΝ ΚΥΡΙΩΣ ΑΠΟ ΤΟΝ ΜΠΑΛΩΜΕΝΟ ΙΑΣΟΝΑΣ 
 ΕΝΩ Ο HOPSTOCH ΑΠΟ ΤΟΝ ΑΡΣΕΝΗ. 
 
@@ -62,6 +64,18 @@ cuckoo: 293645 ms
 ΠΑΡΟΛΑ ΑΥΤΑ ΣΤΟΥΣ ΑΛΛΟΥΣ ΔΥΟ ΑΛΓΟΡΙΘΜΟΥΣ ΔΕΝ ΦΑΙΝΕΤΑΙ ΚΑΠΟΙΑ ΜΕΓΑΛΗ ΔΙΑΦΟΡΑ, ΕΝΩ ΙΣΩΣ ΚΑΝΕΙ ΤΟ CUCKOO ΛΙΓΟ ΠΙΟ ΑΡΓΟ.
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+
+2ο ΠΑΡΑΔΟΤΕΟ:
+
+1 ΕΡΩΤΗΜΑ:
+
+ΣΤΟ ΠΡΩΤΟ ΕΡΩΤΗΜΑ ΧΡΗΣΙΜΟΠΟΙΗΣΑΜΕ ΕΝΑΝ 64 BIT ΑΡΙΘΜΟ ΟΠΟΥ ΤΑ ΤΕΛΕΥΤΑΙΑ 2 BIT (ΤΑ ΠΙΟ ΔΕΞΙΑ) ΕΙΝΑΙ ΓΙΑ ΝΑ ΔΗΛΩΣΟΥΝ ΤΙ ΘΑ ΑΝΑΠΑΡΙΣΤΑ ΑΥΤΟΣ Ο ΑΡΙΘΜΟΣ, ΠΧ ΑΝ ΕΙΝΑΙ ΙΝΤ32, VARCHAR Η NULL ΑΝΤΙΣΤΟΙΧΑ.
+
+
+2 ΕΡΩΤΗΜΑ:
+
+Για το δεύτερο ερώτημα περάσαμε σε batch-based εκτέλεση με τον νέο αφηρημένο τύπο [column_t](include/column_t.h), ο οποίος αποθηκεύει value_t στοιχεία σε σελίδες 8KB με bitmap NULL. Η `scan_to_column_batch` υλοποιεί σάρωση ανά στήλη και δημιουργεί `ColumnBatch` έτοιμο για joins, ενώ η `build_columnar_from_batch` φροντίζει για το rematerialization όταν ολοκληρωθεί η εκτέλεση. Στη ροή [execute_impl_columns](src/execute.cpp) κρατάμε τα δεδομένα σε columnar μορφή, κτίζουμε hash-table με τον `UnchainedHash` για τα INT32 κλειδιά και προβάλλουμε μόνο τα ζητούμενα γνωρίσματα κάθε κόμβου, πετυχαίνοντας λιγότερα materializations και πιο cache-friendly joins. Τα αντίστοιχα tests βρίσκονται στο [tests/column_t.cpp](tests/column_t.cpp) και καλύπτουν INT32/VARCHAR scans και round-trip του builder.
 
 <!-- [![Review Assignment Due Date](https://classroom.github.com/assets/deadline-readme-button-22041afd0340ce965d47ae6ef1cefeee28c7c493a6346c4f15d667ab976d596c.svg)](https://classroom.github.com/a/gjaw_qSU)
 

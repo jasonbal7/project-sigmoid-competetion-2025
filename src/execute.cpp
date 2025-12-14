@@ -448,7 +448,7 @@ struct JoinAlgorithmColumns {
         }
 
 
-       hash_table.finalize();
+        hash_table.finalize();
 
 
         
