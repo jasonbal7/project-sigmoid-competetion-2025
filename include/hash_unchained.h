@@ -57,6 +57,7 @@ public:
         uint64_t h = fast_hash(key);
         size_t slot = (shift >= 64) ? 0 : (h >> shift); // safety, though shift now <= 63
         temp_buckets[slot].push_back({key, value});
+        finalized = false; // any new insertion means we're not finalized
     }
 
     /* ================= FINALIZE ================= */
@@ -86,12 +87,24 @@ public:
     /* ================= PROBE ================= */
 
     Bucket* find(const Key& key) {
-        if (!finalized || dir_size == 0) return nullptr;
-
         uint64_t h = fast_hash(key);
         size_t slot = (shift >= 64) ? 0 : (h >> shift);
 
-        uint64_t entry = directory[slot].raw    ;
+        // If not finalized, search only in temp_buckets
+        if (!finalized || dir_size == 0) {
+            if (slot >= temp_buckets.size())
+                return nullptr;
+
+            auto& vec = temp_buckets[slot];
+            for (auto& b : vec) {
+                if (b.key == key)
+                    return &b;
+            }
+            return nullptr;
+        }
+
+        // Normal finalized-path lookup
+        uint64_t entry = directory[slot].raw;
         uint16_t bloom = entry & 0xFFFF;
 
         if (!couldContain(bloom, h))

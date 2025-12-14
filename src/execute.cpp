@@ -416,41 +416,22 @@ struct JoinAlgorithmColumns {
         const column_t& build_key_col = build_batch.columns[build_key_idx];
         const column_t& probe_key_col = probe_batch.columns[probe_key_idx];
 
-        // for (size_t idx = 0; idx < build_batch.row_count; ++idx) {
-        //     value_t key_val = build_key_col.value_at(idx);
-        //     if (!key_val.is_int32()) {
-        //         continue;
-        //     }
-        //     int32_t key = key_val.get_int32();
-        //     auto     existing = hash_table.find(key);
-        //     if (existing == hash_table.end()) {
-        //     hash_table.emplace(key, std::vector<size_t>{idx});
-        //     }
-        //     else {
-        //         existing->second.push_back(idx);
-        //     }
-        // }
-
-        std::unordered_map<int32_t, std::vector<size_t>> build_buf;
-        build_buf.reserve(build_batch.row_count * 2 + 1);
-        
-
         for (size_t idx = 0; idx < build_batch.row_count; ++idx) {
             value_t key_val = build_key_col.value_at(idx);
-            if (!key_val.is_int32()) continue;
+            if (!key_val.is_int32()) {
+                continue;
+            }
             int32_t key = key_val.get_int32();
-            build_buf[key].push_back(idx);
+            auto     existing = hash_table.find(key);
+            if (existing == hash_table.end()) {
+            hash_table.emplace(key, std::vector<size_t>{idx});
+            }
+            else {
+                existing->second.push_back(idx);
+            }
         }
-        
-        //2) Bulk load into UnchainedHash (no iterator needed)
-        for (auto& [key, vec] : build_buf) {
-            hash_table.emplace(key, std::move(vec));
-        }
-
 
        hash_table.finalize();
-
-
         
         size_t left_width = left.columns.size();
 
