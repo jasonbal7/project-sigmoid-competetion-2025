@@ -2,7 +2,6 @@
 #include <vector>
 #include <cstdint>
 #include <hashes.h>
-#include <algorithm> // add
 
 template <typename Key, typename Value>
 class UnchainedHash {
