@@ -10,7 +10,6 @@ public:
     struct Bucket {
         Key key;
         Value second;
-        uint64_t hash;
     };
 
     struct DirEntry {
@@ -38,7 +37,7 @@ private:
 
 public:
     explicit UnchainedHash(size_t expected) {
-        size_t target = expected / 8 + 1;
+        size_t target = expected / 2 + 1; // 8 BECAUSE FASTER FROM EXPERIMENTS
 
         size_t bits = 0;
         // avoid shifting by >= 64; clamp at 63
@@ -57,7 +56,7 @@ public:
     void emplace(const Key& key, const Value& value) {
         uint64_t h = fast_hash(key);
         size_t slot = h >> shift;
-        temp_buckets[slot].push_back(Bucket{std::move(key), std::move(value), h});
+        temp_buckets[slot].push_back(Bucket{std::move(key), std::move(value)});
     }
     /* ================= FINALIZE ================= */
 
@@ -71,7 +70,7 @@ public:
             uint16_t bloom = 0;
 
             for (auto& b : temp_buckets[i]) {
-                bloom |= bloom_bit(b.hash);
+                bloom |= bloom_bit(fast_hash(b.key));
                 buffer.push_back(std::move(b));
             }
 
@@ -128,4 +127,46 @@ private:
         for (auto& b : temp_buckets) s += b.size();
         return s;
     }
+
+
+    public:
+        // 1) Return directory slot for a key
+        size_t get_slot(const Key& key) const {
+            uint64_t h = fast_hash(key);
+            return (dir_size == 0) ? 0 : (h >> shift);
+        }
+
+        // 2) Return buffer index for a key, or (size_t)-1 if not found
+        size_t get_buffer_index(const Key& key) const {
+            if (!finalized || dir_size == 0)
+                return static_cast<size_t>(-1);
+
+            uint64_t h = fast_hash(key);
+            size_t slot = h >> shift;
+            if (slot >= dir_size)
+                return static_cast<size_t>(-1);
+
+            uint64_t entry = directory[slot].raw;
+            uint16_t bloom = entry & 0xFFFF;
+
+            if (!couldContain(bloom, h))
+                return static_cast<size_t>(-1);
+
+            size_t start = (slot == 0) ? 0 : (directory[slot - 1].raw >> 16);
+            size_t end   = entry >> 16;
+
+            for (size_t i = start; i < end; ++i) {
+                if (buffer[i].key == key)
+                    return i;
+            }
+            return static_cast<size_t>(-1);
+        }
+
+        // 3) Return bloom filter of a slot
+        uint16_t get_bloom(size_t slot) const {
+            if (!finalized || slot >= dir_size)
+                return 0;
+            return static_cast<uint16_t>(directory[slot].raw & 0xFFFF);
+        }
+        
 };

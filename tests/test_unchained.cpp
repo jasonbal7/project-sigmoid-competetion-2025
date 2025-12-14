@@ -184,3 +184,133 @@ TEST_CASE("UnchainedHash insertion order does not affect lookup", "[unchained][o
         REQUIRE(b1->second == b2->second);
     }
 }
+static uint16_t bloom_mask(uint64_t h) {
+    return static_cast<uint16_t>(1u << (h & 15));
+}
+
+TEST_CASE("UnchainedHash: slots, blooms and collisions") {
+    using Key   = int32_t;
+    using Value = std::vector<size_t>;
+
+    // Choose expected so we get a reasonable dir_size
+    UnchainedHash<Key, Value> h(64);
+
+    // We will search for keys by brute force to build the patterns we need.
+    // Note: fast_hash is declared in hashes.h and used inside UnchainedHash.
+
+    // 1) Find two different keys that map to the same directory slot
+    Key k_same_slot1 = 0;
+    Key k_same_slot2 = 0;
+
+    bool found_same_slot = false;
+    for (int32_t a = 1; a < 100000 && !found_same_slot; ++a) {
+        size_t slot_a = h.get_slot(a);
+        for (int32_t b = a + 1; b < 100000; ++b) {
+            if (h.get_slot(b) == slot_a) {
+                k_same_slot1 = a;
+                k_same_slot2 = b;
+                found_same_slot = true;
+                break;
+            }
+        }
+    }
+    REQUIRE(found_same_slot);
+
+    // 2) Find two different keys in the same slot with the SAME bloom bit
+    Key k_same_bloom1 = 0;
+    Key k_same_bloom2 = 0;
+    bool found_same_bloom = false;
+    for (int32_t a = 1; a < 100000 && !found_same_bloom; ++a) {
+        size_t slot_a = h.get_slot(a);
+        uint16_t mask_a = bloom_mask(fast_hash(a));
+        for (int32_t b = a + 1; b < 100000; ++b) {
+            if (h.get_slot(b) != slot_a) continue;
+            uint16_t mask_b = bloom_mask(fast_hash(b));
+            if (mask_a == mask_b) {
+                k_same_bloom1 = a;
+                k_same_bloom2 = b;
+                found_same_bloom = true;
+                break;
+            }
+        }
+    }
+    REQUIRE(found_same_bloom);
+
+    // 3) Find two keys with different slots and different bloom bits
+    Key k_diff_slot1 = 0;
+    Key k_diff_slot2 = 0;
+    bool found_diff_slot = false;
+    for (int32_t a = 1; a < 100000 && !found_diff_slot; ++a) {
+        size_t slot_a = h.get_slot(a);
+        uint16_t mask_a = bloom_mask(fast_hash(a));
+        for (int32_t b = a + 1; b < 100000; ++b) {
+            size_t slot_b = h.get_slot(b);
+            if (slot_b == slot_a) continue;
+            uint16_t mask_b = bloom_mask(fast_hash(b));
+            if (mask_a != mask_b) {
+                k_diff_slot1 = a;
+                k_diff_slot2 = b;
+                found_diff_slot = true;
+                break;
+            }
+        }
+    }
+    REQUIRE(found_diff_slot);
+
+    // Build hash table with all these keys
+    h.emplace(k_same_slot1,   Value{1});
+    h.emplace(k_same_slot2,   Value{2});
+    h.emplace(k_same_bloom1,  Value{3});
+    h.emplace(k_same_bloom2,  Value{4});
+    h.emplace(k_diff_slot1,   Value{5});
+    h.emplace(k_diff_slot2,   Value{6});
+    h.finalize();
+
+    // Now verify properties:
+
+    // a) same-slot keys really share the same directory slot and are findable
+    size_t slot1 = h.get_slot(k_same_slot1);
+    size_t slot2 = h.get_slot(k_same_slot2);
+    REQUIRE(slot1 == slot2);
+
+    size_t idx1 = h.get_buffer_index(k_same_slot1);
+    size_t idx2 = h.get_buffer_index(k_same_slot2);
+    REQUIRE(idx1 != static_cast<size_t>(-1));
+    REQUIRE(idx2 != static_cast<size_t>(-1));
+    REQUIRE(idx1 != idx2);
+
+    // b) same-bloom keys share same slot and same bloom bit
+    size_t sb1 = h.get_slot(k_same_bloom1);
+    size_t sb2 = h.get_slot(k_same_bloom2);
+    REQUIRE(sb1 == sb2);
+
+    uint16_t bloom_slot = h.get_bloom(sb1);
+    uint16_t bit1 = bloom_mask(fast_hash(k_same_bloom1));
+    uint16_t bit2 = bloom_mask(fast_hash(k_same_bloom2));
+    REQUIRE(bit1 == bit2);
+    REQUIRE((bloom_slot & bit1) != 0);
+
+    size_t ib1 = h.get_buffer_index(k_same_bloom1);
+    size_t ib2 = h.get_buffer_index(k_same_bloom2);
+    REQUIRE(ib1 != static_cast<size_t>(-1));
+    REQUIRE(ib2 != static_cast<size_t>(-1));
+
+    // c) different-slot / different-bloom keys
+    size_t ds1 = h.get_slot(k_diff_slot1);
+    size_t ds2 = h.get_slot(k_diff_slot2);
+    REQUIRE(ds1 != ds2);
+
+    uint16_t db1 = bloom_mask(fast_hash(k_diff_slot1));
+    uint16_t db2 = bloom_mask(fast_hash(k_diff_slot2));
+    REQUIRE(db1 != db2);
+
+    uint16_t bloom_ds1 = h.get_bloom(ds1);
+    uint16_t bloom_ds2 = h.get_bloom(ds2);
+    REQUIRE((bloom_ds1 & db1) != 0);
+    REQUIRE((bloom_ds2 & db2) != 0);
+
+    size_t id1 = h.get_buffer_index(k_diff_slot1);
+    size_t id2 = h.get_buffer_index(k_diff_slot2);
+    REQUIRE(id1 != static_cast<size_t>(-1));
+    REQUIRE(id2 != static_cast<size_t>(-1));
+}

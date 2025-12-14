@@ -27,6 +27,8 @@ cmake --build build -- -j$(nproc) tests
 ./build/test_hopscotch
 ./build/test_value_t
 ./build/test_column_t
+./build/test_unchained
+
 
 1o ΠΑΡΑΔΟΤΕΟ: 
 
@@ -73,6 +75,7 @@ part A χρονος: Total runtime: 206935 ms
 part B χρονος: Total runtime: 103728 ms
 part C χρονος: Total runtime: 125470 ms
 
+ΜΠΑΛΩΜΕΝΟΣ ΙΑΣΟΝΑΣ ΜΕ ΤΟ part A and B και ΑΡΣΕΝΙΟΣ ΤΟ C 
 
 1 ΕΡΩΤΗΜΑ:
 
@@ -99,6 +102,9 @@ scan_to_column_batch: ΟΠΟΥ ΣΚΑΝΑΡΕΙ ΕΝΑ PHYSICAL COLUMNARTABLE Σ
 
 build_columnar_from_batch: ΟΠΟΥ ΠΑΙΡΝΕΙ ΕΝΑ COLUMNARBATCH ΚΑΙ ΤΟ ΚΑΝΕΙ MATERIALIZE ΞΑΝΑ ΣΕ ΕΝΑ COLUMNARTABLE. ΤΟ QUERRY ΕΧΕΙ ΤΡΕΞΕΙ ΚΑΙ ΤΟ ΑΠΟΤΕΛΕΣΜΑ ΕΙΝΑΙ ΣΤΟ COLUMNAR BATCH, ΤΟ ΕΠΙΣΤΡΕΦΕΙ ΣΕ ΚΑΝΟΝΙΚΗ ΜΟΡΦΗ COLUMNARTABLE ΓΙΑ ΤΟ ΕΠΟΜΕΝΟ JOIN, OPERATOR ETC.
 
+3 ΕΡΩΤΗΜΑ: ΤΟ ΚΟΜΜΑΤΙ ΤΟΥ LOOK UP  ΕΙΝΑΙ ΙΔΙΟ ΜΕ ΤΟΝ ΚΩΔΙΚΑ ΤΗΣ ΕΚΦΩΝΗΣΗΣ.  ΓΕΝΙΚΑ ΧΩΡΙΖΕΤΑΙ ΣΕ 2 ΦΑΣΗΣ BUILD - PRODE .ΤΩΡΑ   ΣΤΟ BUILD ΕΠΕΙΔΗ ΔΕΝ ΞΕΡΟΥΜΕ ΠΟΣΑ ΚΛΕΙΔΙΑ ΘΑ ΠΑΝΕ ΣΕ ΚΑΘΕ SLOT ΜΕΣΑ ΣΤΟ DIRECTORY ΑΠΟΘΗΚΕΥΟΥΜΕ ΑΡΧΙΚΑ ΤΑ ΣΤΟΙΧΕΙ ΣΕ 
+ΕΝΑ VECTOR  ΓΙΑ ΚΑΘΕ SLOT ΚΑΙ ΜΕΤΑ ΤΑ ΑΝΤΙΓΡΑΦΟΥΜΕ ΣΤΟΝ BUFFER ΟΤΑΝ ΚΛΗΘΕΙ Η ΣΥΝΑΡΤΗΣΗ FINALIZED. ΑΝ ΔΕΝ ΕΧΕΙ ΚΛΗΘΕΙ 
+ΤΟΤΕ ΤΟ FIND ΕΙΝΑΙ ΑΠΛΑ ΣΑΝ ΕΝΑ HASH TABLE ΜΕ ΑΛΥΣΙΔΕΣ. ΜΕΤΑ ΠΑΙΡΝΕΙ ΤΗΝ ΕΠΙΘΥΜΗΤΗ ΜΟΡΦΗ.
 
 
 <!-- [![Review Assignment Due Date](https://classroom.github.com/assets/deadline-readme-button-22041afd0340ce965d47ae6ef1cefeee28c7c493a6346c4f15d667ab976d596c.svg)](https://classroom.github.com/a/gjaw_qSU)
