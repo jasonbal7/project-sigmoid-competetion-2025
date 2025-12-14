@@ -142,7 +142,7 @@ target_link_libraries(test_column_t PRIVATE re2 range-v3 fmt Catch2::Catch2WithM
 target_include_directories(test_column_t PRIVATE include)
 
 
-add_executable(test_unchained tests/test_unchained.cpp ${SIGMODPC_SRC})
+add_executable(test_unchained tests/test_unchained.cpp )
 target_link_libraries(test_unchained PRIVATE re2 range-v3 fmt Catch2::Catch2WithMain)
 target_include_directories(test_unchained PRIVATE include)
 
