@@ -16,8 +16,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build only test_unchained_hash_ci
+      - name: Configure CMake
+        run: cmake -S . -B build
+
+      - name: Build only test_unchained
         run: cmake --build build -- -j$(nproc) test_unchained
 
-      - name: Run only test_unchained_hash_ci
+      - name: Run test_unchained
         run: ./build/bin/test_unchained
