@@ -4,10 +4,10 @@
 
 
 ΓΙΑ ΤΗΝ ΜΕΤΑΓΛΩΤΙΣΗ ΤΟΥ execute:
-    cmake -B build -D HASH=ROBIN       (  ΓΙΑ ΧΡΗΣΗ ΡΟΜΠΙΝ)
-    cmake -B build -D HASH=HOP        ( ΓΙΑ ΧΡΗΣΗ HOPSCOTCH)
-    cmake -B build -D HASH=CUCKOO     ( ΓΙΑ ΧΡΗΣΗ CUCKOO)
-    cmake -B build -D HASH=STD        (  ΓΙΑ STANDARD ΛΥΣΗ)
+    cmake -B build -D HASH=ROBIN       (ΓΙΑ ΧΡΗΣΗ ΡΟΜΠΙΝ)
+    cmake -B build -D HASH=HOP        (ΓΙΑ ΧΡΗΣΗ HOPSCOTCH)
+    cmake -B build -D HASH=CUCKOO     (ΓΙΑ ΧΡΗΣΗ CUCKOO)
+    cmake -B build -D HASH=STD        (ΓΙΑ STANDARD ΛΥΣΗ)
 
 cmake --build build -j$(nproc) --target fast
 
