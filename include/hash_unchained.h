@@ -54,7 +54,7 @@ public:
     /* ================= BUILD ================= */
 
     void emplace(const Key& key, const Value& value) {
-        uint64_t h = fast_hash(key);
+        uint64_t h = hash_with_crc32(key);
         size_t slot = (shift >= 64) ? 0 : (h >> shift); // safety, though shift now <= 63
         temp_buckets[slot].push_back({key, value});
     }
@@ -71,7 +71,7 @@ public:
             uint16_t bloom = 0;
 
             for (auto& b : temp_buckets[i]) {
-                bloom |= bloom_bit(fast_hash(b.key));
+                bloom |= bloom_bit(hash_with_crc32(b.key));
                 buffer.push_back(std::move(b));
             }
 
@@ -88,7 +88,7 @@ public:
     Bucket* find(const Key& key) {
         if (!finalized || dir_size == 0) return nullptr;
 
-        uint64_t h = fast_hash(key);
+        uint64_t h = hash_with_crc32(key);
         size_t slot = (shift >= 64) ? 0 : (h >> shift);
 
         uint64_t entry = directory[slot].raw    ;
