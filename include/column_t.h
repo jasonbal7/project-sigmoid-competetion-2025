@@ -50,7 +50,6 @@ struct column_t {
     std::vector<ColumnPage> pages;
     size_t total_rows{0};
 
- 
     const std::vector<Page*>* ref_pages{nullptr}; //pointer to external pages in reference mode
     size_t ref_capacity{0};
 
@@ -76,8 +75,8 @@ struct column_t {
             page->clear_null(idx);
             page->data[idx] = val;
         }
-        ++page->count;
-        ++total_rows;
+        page->count++;
+        total_rows++;
     }
 
     void append_int32(int32_t v) { append(value_t::make_int32(v)); }
@@ -93,16 +92,16 @@ struct column_t {
         }
 
         if (ref_pages) {
-            // reference mode true
+            //reference mode true
             size_t page_idx = row_idx / ref_capacity;
             size_t offset = row_idx % ref_capacity;
             
-            // acess in  raw data. 
-            // in table.h: header 4 bytes, then int32 data.
+            //access in  raw data. 
+            //in table.h: header 4 bytes, then int32 data.
             auto* raw_page = reinterpret_cast<uint8_t*>((*ref_pages)[page_idx]);
-            auto* data = reinterpret_cast<int32_t*>(raw_page + 4); // cast as array with int32
+            auto* data = reinterpret_cast<int32_t*>(raw_page + 4);  //cast as array with int32
             
-            return value_t::make_int32(data[offset]); // return value_t
+            return value_t::make_int32(data[offset]); //return value_t
         }    
         size_t page_idx = row_idx / ColumnPage::page_size;
         size_t offset = row_idx % ColumnPage::page_size;
@@ -122,7 +121,7 @@ struct column_t {
         size_t offset = row_idx % ColumnPage::page_size;
         return pages[page_idx].is_null(offset);
     }
-   // helper function to set the reference mode
+    //helper function to set the reference mode
     void set_reference(const std::vector<Page*>* source_pages, size_t capacity, size_t rows) {
         ref_pages = source_pages;
         ref_capacity = capacity;
@@ -201,21 +200,21 @@ inline ColumnBatch scan_to_column_batch
             bool has_nulls = false;
             size_t capacity = 0;
 
-            // scan all pages to check for nulls
+            //scan all pages to check for nulls
             for (auto* p : column.pages) {
                 auto* raw_data = reinterpret_cast<uint8_t*>(p->data);
-                uint16_t n_rows = *reinterpret_cast<uint16_t*>(raw_data); // first 2 bytes: number of rows
-                uint16_t n_non_null = *reinterpret_cast<uint16_t*>(raw_data + 2); // next 2 bytes: number of non-nulls
+                uint16_t n_rows = *reinterpret_cast<uint16_t*>(raw_data); //first 2 bytes: number of rows
+                uint16_t n_non_null = *reinterpret_cast<uint16_t*>(raw_data + 2); //next 2 bytes: number of non-nulls
 
                 if (capacity == 0 && n_rows > 0) capacity = n_rows; // 
-                // if any page has nulls, we cannot do zero-copy
+                //if any page has nulls, we cannot do zero-copy
                 if (n_rows != n_non_null) {
                     has_nulls = true;
                     break;
                 }
             }
 
-            // if the column is clean -> Zero Copy
+            //if the column is clean -> Zero Copy
             if (!has_nulls) {
         
                 dest.set_reference(&column.pages, capacity, table.num_rows);
