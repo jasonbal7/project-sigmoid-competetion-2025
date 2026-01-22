@@ -1,119 +1,191 @@
 #pragma once
-#include <vector>
-#include <cstdint>
-#include <hashes.h>
-#include <algorithm> // add
 
+#include <cstdint>
+#include <utility>
+#include <vector>
+
+#include <hashes.h>
+
+//Unchained hash table (single partition): directory + dense adjacency buffer.
+//Directory entry packs {end_offset, 16-bit bloom}. Tuples are stored contiguously
+//by hash prefix (directory slot).
 template <typename Key, typename Value>
 class UnchainedHash {
-public:
-    struct Bucket {
-        Key key;
-        Value second;
-    };
+    public:
+        struct Bucket {
+            Key key;
+            Value second;
+        };
 
-    struct DirEntry {
-        uint64_t raw;   // [ end_offset | bloom (16bit) ]
-    };
+        struct DirEntry {
+            uint64_t raw;   //[end_offset(48 bits) | bloom(16 bits)] 
+        };
 
-private:
-    size_t shift;
-    size_t dir_size;
+    private:
+        uint32_t prefix_bits;
+        size_t dir_size;
 
-    std::vector<DirEntry> directory;
-    std::vector<Bucket> buffer;
+        std::vector<DirEntry> directory;
+        std::vector<Bucket> buckets;
 
-    // build-only
-    std::vector<std::vector<Bucket>> temp_buckets;
-    bool finalized = false;
+        //build-only
+        std::vector<Bucket> pending;               //buffer to store incoming tuples before sorting based on prefix
+        std::vector<uint64_t> pending_hashes;        //store hashed for the rows in the pending buffer
+        std::vector<uint32_t> counts;                //count of how many rows belong to each dir slot
+        bool finalized = false;                      //whether sorting has been done
 
-    static inline uint16_t bloom_bit(uint64_t h) {
-        return 1u << (h & 15);
-    }
+        inline size_t get_end_offset(uint64_t raw) const { return raw >> 16; }
+        inline uint16_t get_bloom(uint64_t raw) const { return uint16_t(raw & 0xFFFF); }
+        inline uint64_t pack_dir(size_t end, uint16_t bloom) const { return (uint64_t(end) << 16) | uint64_t(bloom); }
 
-    static inline bool couldContain(uint16_t bloom, uint64_t h) {
-        return bloom & bloom_bit(h);
-    }
+        inline uint64_t hash_key(const Key& key) const {
+            return fibonacci_hash(key);
+            //return static_cast<uint64_t>(fast_hash(key));
+            //return hash_with_crc32(key);
+        }
 
-public:
-    explicit UnchainedHash(size_t expected) {
-        size_t target = expected / 8 + 1;
+        //take the 64-bit hash and extract the prefix and suffix
+        inline uint32_t hash_prefix(uint64_t h) const {
+            return uint32_t(h >> (64 - prefix_bits));
+        }
 
-        size_t bits = 0;
-        // avoid shifting by >= 64; clamp at 63
-        while (bits < 63 && ((1ULL << bits) < target)) ++bits;
-        if (bits == 0) bits = 1;           // ensure at least 1 bucket bit
-        // if target is huge, bits already capped at 63
+        inline uint32_t hash_suffix(uint64_t h) const {
+            return uint32_t(h);            //keep only lower 32 bits
+        }
 
-        shift = 64 - bits;                  // 1..63
-        dir_size = 1ULL << bits;            // >= 2
+        inline uint16_t bloom_bits(uint32_t suffix) const
+        {
+            //4 disjoint 4-bit chunks -> 4 bits set in a 16-bit mask.
+            uint16_t bits = 0;
+            bits |= (u_int16_t(1u << (suffix & 0xF)));             //1u represents 32-bit unsigned int
+            bits |= (u_int16_t(1u << ((suffix >> 4) & 0xF)));
+            bits |= (u_int16_t(1u << ((suffix >> 8) & 0xF)));
+            bits |= (u_int16_t(1u << ((suffix >> 12) & 0xF)));
+            return bits;
+        }
 
-        temp_buckets.resize(dir_size);
-    }
+    public:
+        explicit UnchainedHash(size_t expected) 
+        {
+            size_t target = expected / 8 + 1;           //select prefix target (divison by 8 better performance)
+            prefix_bits = 0;
+            while (prefix_bits < 31 && ((1ULL) << prefix_bits) < target) {
+                ++prefix_bits;
+            }
+            if (prefix_bits == 0) prefix_bits = 1;
+            if (prefix_bits > 31) prefix_bits = 31;         //2^32 entries max 
+            
+            dir_size = (1ULL) << prefix_bits;               //1ull represents 64-bit unsigned long long
 
-    /* ================= BUILD ================= */
+            directory.resize(dir_size);
+            counts.assign(dir_size, 0);             //iniatialize counts to zero
+            pending.reserve(expected);              
+            pending_hashes.reserve(expected);
+        }
 
-    void emplace(const Key& key, const Value& value) {
-        uint64_t h = hash_with_crc32(key);
-        size_t slot = (shift >= 64) ? 0 : (h >> shift); // safety, though shift now <= 63
-        temp_buckets[slot].push_back({key, value});
-    }
+        //build phase
+        void emplace(const Key& key, const Value& value) 
+        {
+            uint64_t h = hash_key(key);         
+            uint32_t p = hash_prefix(h);            
+            counts[p] += 1;
+            pending.push_back(Bucket{key, value});
+            pending_hashes.push_back(h);
+        }
 
-    /* ================= FINALIZE ================= */
+        void finalize() 
+        {
+            if (finalized) return;
 
-    void finalize() {
-        directory.resize(dir_size);
-        buffer.reserve(total_size());
-
-        uint64_t offset = 0;
-
-        for (size_t i = 0; i < dir_size; ++i) {
-            uint16_t bloom = 0;
-
-            for (auto& b : temp_buckets[i]) {
-                bloom |= bloom_bit(hash_with_crc32(b.key));
-                buffer.push_back(std::move(b));
+            //1 prefix sums -> end offsets per directory slot
+            size_t sum = 0;
+            for (size_t i = 0; i < dir_size; ++i) {
+                sum += counts[i];
+                directory[i].raw = pack_dir(sum, 0);
             }
 
-            offset += temp_buckets[i].size();
-            directory[i].raw = (offset << 16) | bloom;
+            //2 allocate adjacency buffer
+            buckets.resize(sum);
+
+            //3 initialize write positions from prefix sums
+            std::vector<size_t> write_pos(dir_size, 0);
+            for (size_t i = 1; i < dir_size; ++i) {
+                write_pos[i] = get_end_offset(directory[i - 1].raw);   //each prefix writes into its own range
+            }
+
+            //4 scatter tuples + accumulate bloom filters
+            std::vector<uint16_t> bloom(dir_size, 0);
+            for (size_t i = 0; i < pending.size(); ++i) {
+                uint64_t h = pending_hashes[i];
+                uint32_t p = hash_prefix(h);
+                uint32_t s = hash_suffix(h);
+
+                size_t pos = write_pos[p]++;
+                buckets[pos] = std::move(pending[i]);
+                bloom[p] = uint16_t(bloom[p] | bloom_bits(s));
+            }
+
+            //5 write bloom once per slot (preserve end)
+            for (size_t i = 0; i < dir_size; ++i) {
+                size_t end = get_end_offset(directory[i].raw);
+                directory[i].raw = pack_dir(end, bloom[i]);
+            }
+
+            pending.clear();
+            pending_hashes.clear();
+            counts.clear();
+            finalized = true;
         }
 
-        temp_buckets.clear();
-        finalized = true;
-    }
+        Bucket* end() { return nullptr; }
 
-    /* ================= PROBE ================= */
+        Bucket* find(const Key& key) 
+        {
+            if (!finalized || dir_size == 0) return nullptr;
 
-    Bucket* find(const Key& key) {
-        if (!finalized || dir_size == 0) return nullptr;
+            uint64_t h = hash_key(key);
+            uint32_t p = hash_prefix(h);
+            uint32_t s = hash_suffix(h);
 
-        uint64_t h = hash_with_crc32(key);
-        size_t slot = (shift >= 64) ? 0 : (h >> shift);
+            uint64_t entry = directory[p].raw;
+            uint16_t bloom = get_bloom(entry);
+            uint16_t mask  = bloom_bits(s);
+            if ((bloom & mask) != mask) return nullptr;
 
-        uint64_t entry = directory[slot].raw    ;
-        uint16_t bloom = entry & 0xFFFF;
+            size_t end = get_end_offset(entry);
+            size_t start = (p == 0) ? 0 : get_end_offset(directory[p - 1].raw);
 
-        if (!couldContain(bloom, h))
+            for (size_t i = start; i < end; ++i) {
+                if (buckets[i].key == key) {
+                    return &buckets[i];
+                }
+            }
             return nullptr;
-
-        size_t start = (slot == 0) ? 0 : (directory[slot - 1].raw >> 16);
-        size_t end   = entry >> 16;
-
-        for (size_t i = start; i < end; ++i) {
-            if (buffer[i].key == key)
-                return &buffer[i];
         }
 
-        return nullptr;
-    }
+        //iterate all matches for a key without materializing a vector.
+        //his lets you write hash_table.find(key, [&](const Bucket& b) { ... });
+        //similar to the old it->second loop over all build indices.
+        template <class Fn>         
+        inline void for_each_match(const Key& key, Fn&& fn) const 
+        {
+            if (!finalized || dir_size == 0) return;
 
-    Bucket* end() { return nullptr; }
+            uint64_t h = hash_key(key);
+            uint32_t p = hash_prefix(h);
+            uint32_t s = hash_suffix(h);
 
-private:
-    size_t total_size() const {
-        size_t s = 0;
-        for (auto& b : temp_buckets) s += b.size();
-        return s;
-    }
+            uint64_t entry = directory[p].raw;
+            uint16_t bloom = get_bloom(entry);
+            uint16_t mask  = bloom_bits(s);
+            if ((bloom & mask) != mask) return;
+
+            size_t end = get_end_offset(entry);
+            size_t start = (p == 0) ? 0 : get_end_offset(directory[p - 1].raw);
+
+            for (size_t i = start; i < end; ++i) {
+                const auto& b = buckets[i];
+                if (b.key == key) fn(b);
+            }
+        }
 };
