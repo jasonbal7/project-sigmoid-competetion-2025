@@ -49,7 +49,7 @@ struct JoinAlgorithmColumns {
         // #endif
 
         //HopscotchHash<int32_t, std::vector<size_t>> hash_table(capacity);
-        UnchainedHash<int32_t, std::vector<size_t>> hash_table(expected);
+        UnchainedHash<int32_t, size_t> hash_table(expected);
 
 
         const column_t& build_key_col = build_batch.columns[build_key_idx];
@@ -61,18 +61,10 @@ struct JoinAlgorithmColumns {
                 continue;
             }
             int32_t key = key_val.get_int32();
-            auto     existing = hash_table.find(key);
-            if (existing == hash_table.end()) {
-            hash_table.emplace(key, std::vector<size_t>{idx});
-            }
-            else {
-                existing->second.push_back(idx);
-            }
+            hash_table.emplace(key, idx);
         }
 
         hash_table.finalize();
-
-
         
         size_t left_width = left.columns.size();
 
@@ -103,21 +95,13 @@ struct JoinAlgorithmColumns {
                 continue;
             }
             int32_t key = key_val.get_int32();
-            //printf("1\n");
-
-            auto     it = hash_table.find(key);
-            //printf("2\n");
-            if (it == hash_table.end()) {
-                continue;
-            }
-            for (size_t build_idx : it->second) {
+            hash_table.for_each_match(key, [&](const auto& bucket) {
+                size_t build_idx = bucket.second;
                 size_t left_idx  = build_left ? build_idx : probe_idx;
                 size_t right_idx = build_left ? probe_idx : build_idx;
                 append_row(left_idx, right_idx);
-            }
+            });
         }
-       
-
     }
 };
 
