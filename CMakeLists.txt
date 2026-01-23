@@ -146,6 +146,11 @@ add_executable(test_unchained tests/test_unchained.cpp )
 target_link_libraries(test_unchained PRIVATE re2 range-v3 fmt Catch2::Catch2WithMain)
 target_include_directories(test_unchained PRIVATE include)
 
+
+add_executable(test_parallel tests/test_parallel.cpp )
+target_link_libraries(test_parallel PRIVATE re2 range-v3 fmt Catch2::Catch2WithMain)
+target_include_directories(test_parallel PRIVATE include)
+
 add_custom_target(tests
     DEPENDS 
         unit_tests 
@@ -155,6 +160,7 @@ add_custom_target(tests
         test_value_t
         test_column_t
         test_unchained
+        test_parallel
     COMMENT "Fast build target: builds main executables and all test executables"
 )
 

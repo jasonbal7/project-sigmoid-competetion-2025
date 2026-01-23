@@ -28,6 +28,7 @@ cmake --build build -- -j$(nproc) tests
 ./build/test_value_t
 ./build/test_column_t
 ./build/test_unchained
+./build/test_parallel
 
 
 1o ΠΑΡΑΔΟΤΕΟ: 
