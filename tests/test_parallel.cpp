@@ -16,7 +16,6 @@ using Value = int32_t;
 /* ================== HELPERS ================== */
 
 bool probe_hash_table(ParallelHash<Key, Value>& hash, Key key, Value expected_val) {
-.
     auto* chain = hash.find_chain_start(key);
     
     if (!chain) return false;
