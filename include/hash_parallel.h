@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <hashes.h> 
 #include <nmmintrin.h>
+#include <thread> 
 
 constexpr size_t NUM_PARTITIONS = 256;      
 constexpr size_t PARTITION_SHIFT = 32 - 8;  
@@ -87,8 +88,10 @@ public:
     }
 
     void consume(size_t thread_id, Key key, Value val) {
-        uint64_t h = _mm_crc32_u64(0, key);
-        uint64_t part_idx = h >> PARTITION_SHIFT;
+        // CRC32 produces a 32-bit hash; keep it explicitly 32-bit to avoid relying on upper bits.
+        const uint32_t h32 = static_cast<uint32_t>(_mm_crc32_u64(0, static_cast<uint64_t>(key)));
+        const uint64_t h = static_cast<uint64_t>(h32);
+        const size_t part_idx = static_cast<size_t>(h32 >> PARTITION_SHIFT);
 
         auto& t_data = thread_data[thread_id];
         auto& p_buf = t_data.partitions[part_idx];
@@ -174,7 +177,8 @@ public:
     StoredTuple* find_chain_start(Key key) {
         if (tuple_storage.empty()) return nullptr;
         
-        uint64_t h = _mm_crc32_u64(0, key);
+        const uint32_t h32 = static_cast<uint32_t>(_mm_crc32_u64(0, static_cast<uint64_t>(key)));
+        const uint64_t h = static_cast<uint64_t>(h32);
         size_t slot = h >> shift;
         
         if (slot >= directory.size()) return nullptr;
@@ -186,7 +190,8 @@ public:
     size_t get_bucket_size(Key key) {
         if (tuple_storage.empty()) return 0;
         
-        uint64_t h = _mm_crc32_u64(0, key);
+        const uint32_t h32 = static_cast<uint32_t>(_mm_crc32_u64(0, static_cast<uint64_t>(key)));
+        const uint64_t h = static_cast<uint64_t>(h32);
         size_t slot = h >> shift;
         
         if (slot >= directory.size()) return 0;
