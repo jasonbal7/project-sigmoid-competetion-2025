@@ -9,8 +9,11 @@
 #include <column_t.h>
 #include <type_traits>
 #include <thread>
+#include <cstdlib>
 #include <hash_unchained.h>
 #include <hash_parallel.h>
+#include <range/v3/range/conversion.hpp>
+#include <range/v3/view/transform.hpp>
 namespace Contest {
 
 ColumnBatch execute_impl_columns(const Plan& plan, size_t node_idx);
@@ -142,6 +145,14 @@ struct JoinAlgorithmColumns {
         size_t expected = build_batch.row_count;
 
         size_t num_threads = std::thread::hardware_concurrency();
+        if (num_threads == 0) num_threads = 1;
+
+#ifdef SPC__THREAD_COUNT
+        if (SPC__THREAD_COUNT > 0) {
+            num_threads = std::min(num_threads, static_cast<size_t>(SPC__THREAD_COUNT));
+        }
+#endif
+
 
     ParallelHash<int32_t, size_t> hash_table(expected, num_threads);
 
