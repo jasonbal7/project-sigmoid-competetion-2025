@@ -35,13 +35,11 @@ class UnchainedHash {
         bool finalized = false;                      //whether sorting has been done
 
         inline size_t get_end_offset(uint64_t raw) const { return raw >> 16; }
-        inline uint16_t get_bloom(uint64_t raw) const { return uint16_t(raw & 0xFFFF); }
+        inline uint16_t bloom_from_raw(uint64_t raw) const { return uint16_t(raw & 0xFFFF); }
         inline uint64_t pack_dir(size_t end, uint16_t bloom) const { return (uint64_t(end) << 16) | uint64_t(bloom); }
 
         inline uint64_t hash_key(const Key& key) const {
-            return fibonacci_hash(key);
-            //return static_cast<uint64_t>(fast_hash(key));
-            //return hash_with_crc32(key);
+            return static_cast<uint64_t>(fast_hash(key));
         }
 
         //take the 64-bit hash and extract the prefix and suffix
@@ -57,10 +55,10 @@ class UnchainedHash {
         {
             //4 disjoint 4-bit chunks -> 4 bits set in a 16-bit mask.
             uint16_t bits = 0;
-            bits |= (u_int16_t(1u << (suffix & 0xF)));             //1u represents 32-bit unsigned int
-            bits |= (u_int16_t(1u << ((suffix >> 4) & 0xF)));
-            bits |= (u_int16_t(1u << ((suffix >> 8) & 0xF)));
-            bits |= (u_int16_t(1u << ((suffix >> 12) & 0xF)));
+            bits |= uint16_t(1u << (suffix & 0xF));
+            bits |= uint16_t(1u << ((suffix >> 4) & 0xF));
+            bits |= uint16_t(1u << ((suffix >> 8) & 0xF));
+            bits |= uint16_t(1u << ((suffix >> 12) & 0xF));
             return bits;
         }
 
@@ -148,7 +146,7 @@ class UnchainedHash {
             uint32_t s = hash_suffix(h);
 
             uint64_t entry = directory[p].raw;
-            uint16_t bloom = get_bloom(entry);
+            uint16_t bloom = bloom_from_raw(entry);
             uint16_t mask  = bloom_bits(s);
             if ((bloom & mask) != mask) return nullptr;
 
@@ -176,7 +174,7 @@ class UnchainedHash {
             uint32_t s = hash_suffix(h);
 
             uint64_t entry = directory[p].raw;
-            uint16_t bloom = get_bloom(entry);
+            uint16_t bloom = bloom_from_raw(entry);
             uint16_t mask  = bloom_bits(s);
             if ((bloom & mask) != mask) return;
 
@@ -187,5 +185,40 @@ class UnchainedHash {
                 const auto& b = buckets[i];
                 if (b.key == key) fn(b);
             }
+        }
+
+        // ===== Introspection helpers (used by tests) =====
+        inline size_t get_slot(const Key& key) const
+        {
+            uint64_t h = hash_key(key);
+            return static_cast<size_t>(hash_prefix(h));
+        }
+
+        inline size_t get_buffer_index(const Key& key) const
+        {
+            if (!finalized || dir_size == 0) return static_cast<size_t>(-1);
+
+            uint64_t h = hash_key(key);
+            uint32_t p = hash_prefix(h);
+            uint32_t s = hash_suffix(h);
+
+            uint64_t entry = directory[p].raw;
+            uint16_t bloom = bloom_from_raw(entry);
+            uint16_t mask  = bloom_bits(s);
+            if ((bloom & mask) != mask) return static_cast<size_t>(-1);
+
+            size_t end = get_end_offset(entry);
+            size_t start = (p == 0) ? 0 : get_end_offset(directory[p - 1].raw);
+
+            for (size_t i = start; i < end; ++i) {
+                if (buckets[i].key == key) return i;
+            }
+            return static_cast<size_t>(-1);
+        }
+
+        inline uint16_t get_bloom(size_t slot) const
+        {
+            if (!finalized || slot >= dir_size) return 0;
+            return bloom_from_raw(directory[slot].raw);
         }
 };
