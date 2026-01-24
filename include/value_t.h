@@ -285,8 +285,7 @@ static inline std::string materialize_string(const ColumnarTable& table, uint64_
     ssize_t found_k = -1;
     for (uint16_t k = 0; k < num_non_null; ++k) {
         if (offsets[k] == end_offset) {
-            found_k = k;
-            break;
+            found_k = k;            //choose the last occurrence
         }
     }
 

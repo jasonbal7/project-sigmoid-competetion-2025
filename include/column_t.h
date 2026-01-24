@@ -9,6 +9,7 @@
 #include "plan.h"
 #include "value_t.h"
 
+struct Page;
 //physical storage page for a column
 struct ColumnPage {
     
@@ -49,6 +50,9 @@ struct column_t {
     std::vector<ColumnPage> pages;
     size_t total_rows{0};
 
+    const std::vector<Page*>* ref_pages{nullptr}; //pointer to external pages in reference mode
+    size_t ref_capacity{0};
+
     explicit column_t(DataType type): type(type) {}
 
     ColumnPage* ensure_back_page() 
@@ -71,8 +75,8 @@ struct column_t {
             page->clear_null(idx);
             page->data[idx] = val;
         }
-        ++page->count;
-        ++total_rows;
+        page->count++;
+        total_rows++;
     }
 
     void append_int32(int32_t v) { append(value_t::make_int32(v)); }
@@ -86,6 +90,19 @@ struct column_t {
         if (row_idx >= total_rows) {
             throw std::out_of_range("column_t::value_at row_idx out of range");
         }
+
+        if (ref_pages) {
+            //reference mode true
+            size_t page_idx = row_idx / ref_capacity;
+            size_t offset = row_idx % ref_capacity;
+            
+            //access in  raw data. 
+            //in table.h: header 4 bytes, then int32 data.
+            auto* raw_page = reinterpret_cast<uint8_t*>((*ref_pages)[page_idx]);
+            auto* data = reinterpret_cast<int32_t*>(raw_page + 4);  //cast as array with int32
+            
+            return value_t::make_int32(data[offset]); //return value_t
+        }    
         size_t page_idx = row_idx / ColumnPage::page_size;
         size_t offset = row_idx % ColumnPage::page_size;
         const ColumnPage& page = pages[page_idx];
@@ -97,10 +114,19 @@ struct column_t {
         if (row_idx >= total_rows) {
             throw std::out_of_range("column_t::is_null_row row_idx out of range");
         }
+        if (ref_pages) {
+            return false; 
+        }
         size_t page_idx = row_idx / ColumnPage::page_size;
         size_t offset = row_idx % ColumnPage::page_size;
         return pages[page_idx].is_null(offset);
     }
+    //helper function to set the reference mode
+    void set_reference(const std::vector<Page*>* source_pages, size_t capacity, size_t rows) {
+        ref_pages = source_pages;
+        ref_capacity = capacity;
+        total_rows = rows;
+    } 
 };
 
 struct ColumnBatch {
@@ -157,7 +183,6 @@ inline std::vector<DataType> column_batch_extract_types
 inline ColumnBatch scan_to_column_batch
 (const ColumnarTable& table, const std::vector<std::tuple<size_t, DataType>>& output_attrs, size_t table_id) 
 {
-    //presize destination columns to match the logical output schema
     ColumnBatch batch(column_batch_extract_types(output_attrs));
 
     if (output_attrs.empty()) {
@@ -166,11 +191,36 @@ inline ColumnBatch scan_to_column_batch
     }
 
     for (size_t column_idx = 0; column_idx < output_attrs.size(); ++column_idx) {
-        //map the logical column to the physical column in the input table
         size_t in_col_idx = std::get<0>(output_attrs[column_idx]);
         auto&  column = table.columns[in_col_idx];
         column_t& dest = batch.columns[column_idx];
 
+        //if the column is INT32 and we have pages 
+        if (column.type == DataType::INT32 && !column.pages.empty()) {
+            bool has_nulls = false;
+            size_t capacity = 0;
+
+            //scan all pages to check for nulls
+            for (auto* p : column.pages) {
+                auto* raw_data = reinterpret_cast<uint8_t*>(p->data);
+                uint16_t n_rows = *reinterpret_cast<uint16_t*>(raw_data); //first 2 bytes: number of rows
+                uint16_t n_non_null = *reinterpret_cast<uint16_t*>(raw_data + 2); //next 2 bytes: number of non-nulls
+
+                if (capacity == 0 && n_rows > 0) capacity = n_rows; // 
+                //if any page has nulls, we cannot do zero-copy
+                if (n_rows != n_non_null) {
+                    has_nulls = true;
+                    break;
+                }
+            }
+
+            //if the column is clean -> Zero Copy
+            if (!has_nulls) {
+        
+                dest.set_reference(&column.pages, capacity, table.num_rows);
+                continue; 
+            }
+        }
         size_t row_idx = 0;
         for (size_t page_idx = 0; page_idx < column.pages.size(); ++page_idx) {
             auto* page = reinterpret_cast<uint8_t*>(column.pages[page_idx]->data);
@@ -178,7 +228,6 @@ inline ColumnBatch scan_to_column_batch
 
             switch (column.type) {
             case DataType::INT32: {
-                //int32 payload starting at offset 4, bitmap at end of page marks NULLs
                 auto* data_begin = reinterpret_cast<int32_t*>(page + 4);
                 size_t data_idx = 0;
                 const uint8_t* bitmap = page + PAGE_SIZE - (num_rows + 7) / 8;
@@ -194,7 +243,7 @@ inline ColumnBatch scan_to_column_batch
                 break;
             }
             case DataType::VARCHAR: {
-                //sentinel pages (0xFFFF/0xFFFE) denote long-string chunks
+                
                 if (num_rows == 0xffff) {
                     uint64_t ref = pack_string_ref(table_id, static_cast<uint8_t>(in_col_idx),
                         static_cast<uint32_t>(page_idx), 0);
@@ -205,8 +254,6 @@ inline ColumnBatch scan_to_column_batch
                 if (num_rows == 0xfffe) {
                     break;
                 }
-
-                //normal page: offsets array followed by the character blob
                 auto* offset = reinterpret_cast<uint16_t*>(page + 4);
                 size_t data_idx = 0;
                 const uint8_t* bitmap = page + PAGE_SIZE - (num_rows + 7) / 8;

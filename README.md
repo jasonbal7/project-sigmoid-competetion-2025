@@ -4,10 +4,10 @@
 
 
 ΓΙΑ ΤΗΝ ΜΕΤΑΓΛΩΤΙΣΗ ΤΟΥ execute:
-    cmake -B build -D HASH=ROBIN       (  ΓΙΑ ΧΡΗΣΗ ΡΟΜΠΙΝ)
-    cmake -B build -D HASH=HOP        ( ΓΙΑ ΧΡΗΣΗ HOPSCOTCH)
-    cmake -B build -D HASH=CUCKOO     ( ΓΙΑ ΧΡΗΣΗ CUCKOO)
-    cmake -B build -D HASH=STD        (  ΓΙΑ STANDARD ΛΥΣΗ)
+    cmake -B build -D HASH=ROBIN       (ΓΙΑ ΧΡΗΣΗ ΡΟΜΠΙΝ)
+    cmake -B build -D HASH=HOP        (ΓΙΑ ΧΡΗΣΗ HOPSCOTCH)
+    cmake -B build -D HASH=CUCKOO     (ΓΙΑ ΧΡΗΣΗ CUCKOO)
+    cmake -B build -D HASH=STD        (ΓΙΑ STANDARD ΛΥΣΗ)
 
 cmake --build build -j$(nproc) --target fast
 
@@ -27,7 +27,11 @@ cmake --build build -- -j$(nproc) tests
 ./build/test_hopscotch
 ./build/test_value_t
 ./build/test_column_t
-./buiild/test_unchained
+./build/test_unchained
+./build/test_parallel
+
+
+1o ΠΑΡΑΔΟΤΕΟ: 
 
 ΚΑΙ ΤΑ ΔΥΟ ΜΕΛΗ ΣΥΝΕΡΓΑΣΤΗΚΑΝ ΓΙΑ ΤΗΝ ΥΛΟΠΟΙΗΣΗ ΤΩΝ 3 ΑΛΓΟΡΙΘΜΩΝ. Ο ROBINHOOD ΚΑΙ Ο CUCKOO ΥΛΟΠΟΙΗΘΗΚΑΝ ΚΥΡΙΩΣ ΑΠΟ ΤΟΝ ΜΠΑΛΩΜΕΝΟ ΙΑΣΟΝΑΣ 
 ΕΝΩ Ο HOPSTOCH ΑΠΟ ΤΟΝ ΑΡΣΕΝΗ. 
@@ -63,6 +67,46 @@ cuckoo: 293645 ms
 ΠΑΡΟΛΑ ΑΥΤΑ ΣΤΟΥΣ ΑΛΛΟΥΣ ΔΥΟ ΑΛΓΟΡΙΘΜΟΥΣ ΔΕΝ ΦΑΙΝΕΤΑΙ ΚΑΠΟΙΑ ΜΕΓΑΛΗ ΔΙΑΦΟΡΑ, ΕΝΩ ΙΣΩΣ ΚΑΝΕΙ ΤΟ CUCKOO ΛΙΓΟ ΠΙΟ ΑΡΓΟ.
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+
+2ο ΠΑΡΑΔΟΤΕΟ:
+
+
+part A χρονος: Total runtime: 206935 ms
+part B χρονος: Total runtime: 103728 ms
+part C χρονος: Total runtime: 125470 ms
+
+ΜΠΑΛΩΜΕΝΟΣ ΙΑΣΟΝΑΣ ΜΕ ΤΟ part A and B και ΑΡΣΕΝΙΟΣ ΤΟ C 
+
+1 ΕΡΩΤΗΜΑ:
+
+ΣΤΟ ΠΡΩΤΟ ΕΡΩΤΗΜΑ ΧΡΗΣΙΜΟΠΟΙΗΣΑΜΕ ΕΝΑΝ 64 BIT ΑΡΙΘΜΟ ΟΠΟΥ ΤΑ ΤΕΛΕΥΤΑΙΑ 2 BIT (ΤΑ ΠΙΟ ΔΕΞΙΑ) ΕΙΝΑΙ ΓΙΑ ΝΑ ΔΗΛΩΣΟΥΝ ΤΙ ΘΑ ΑΝΑΠΑΡΙΣΤΑ ΑΥΤΟΣ Ο ΑΡΙΘΜΟΣ, ΠΧ ΑΝ ΕΙΝΑΙ ΙΝΤ32, VARCHAR Η NULL ΑΝΤΙΣΤΟΙΧΑ.
+ΓΙΑ ΤΗΝ ΑΝΑΠΑΡΑΣΤΑΣΗ VARCHAR ΧΡΗΣΙΜΟΠΟΙΟΥΜΕ ΤΑ ΥΠΟΛΟΙΠΑ 62 BIT, ΟΠΟΥ ΤΑ ΠΡΩΤΑ 12 ΑΠΟ ΑΡΙΣΤΕΡΑ ΕΙΝΑΙ ΓΙΑ ΤΟ TABLE_ID ΤΑ ΕΠΟΜΕΝΑ 8 ΓΙΑ COLUMN_ID ΤΑ ΥΠΟΛΟΙΠΑ 18 ΓΙΑ PAGE_IDX ΚΑΙ ΤΑ ΕΠΟΜΕΝΑ ΓΙΑ ΤΟ OFFSET ΠΟΥ ΔΗΛΩΝΕΙ ΤΗΝ ΘΕΣΗ ΤΟΥ STRING ΓΙΑ ΤΟ PAGE. Η COPY_SCAN_VT ΕΙΝΑΙ ΟΜΟΙΑ ΜΕ ΤΗΝ COPY_SCAN ΠΟΥ ΚΑΝΕΙ ΤΟ BASE SOLUTION ΜΕ ΤΗΝ ΔΙΑΦΟΡΑ ΟΤΙ ΕΠΙΣΤΡΕΦΕΙ ROWS ΣΕ VALUE_T. Η MATERIALIZE_STRING ΕΙΝΑΙ ΣΥΝΑΡΤΗΣΗ Η ΟΠΟΙΑ ΠΕΡΝΕΙ ΤΟ VALUE_T (64 BIT ΑΡΙΘΜΟ) ΚΑΙ ΕΠΙΣΤΡΕΦΕΙ ΤΟ VARCHAR ΠΟΥ ΑΝΑΠΑΡΙΣΤΑ.
+ΤΕΛΟΣ ΧΡΗΣΙΜΟΠΟΙΕΙΤΑΙ ΕΝΑΣ BUILDER ΓΙΑ ΝΑ ΦΤΙΑΞΕΙΣ ΤΟ COLUMNAR TABLE ΑΠΟ VALUE_T ROWS Ο ΟΠΟΙΟΣ ΔΕΧΕΤΑΙ ΙΝΤ32 ΚΑΙ VARCHAR ΟΠΩΣ ΛΕΕΙ Η ΕΚΦΩΝΗΣΗ.
+
+2 ΕΡΩΤΗΜΑ:
+
+ΓΙΑ ΤΟ ΔΕΥΤΕΡΟ ΕΡΩΤΗΜΑ ΔΗΜΙΟΥΡΓΗΘΗΚΑΝ ΤΑ STRUCT: 
+
+ColumnPage: ΠΟΥ ΑΝΑΠΑΡΙΣΤΑ ΜΙΑ ΣΕΛΙΔΑ ΑΠΟ ΔΕΔΟΜΕΝΑ ΓΙΑ ΤΟ COLUMN Η ΟΠΟΙΑ ΠΕΡΝΕΙ VALUE_T ΔΕΔΟΜΕΝΑ 
+ΜΕΓΕΘΟΥΣ 1024 * 64 BITS = 8KB (ΣΑΝ ΤΟ DEFAULT SOLUTION). ΧΡΗΣΙΜΟΠΟΙΕΙ ΕΠΙΣΗΣ ΤΑ ΙΔΙΑ BITMAPS ΓΙΑ ΤΑ NULL VALUES.
+
+column_t: ΑΝΑΠΑΡΙΣΤΑ ΜΙΑ ΣΤΗΛΗ ΜΕ ΕΝΑ VECTOR ΑΠΟ ColumnPages ΚΑΙ ΤΟΝ ΤΥΠΟ ΤΩΝ ΔΕΔΟΜΕΝΩΝ ΚΑΙ ΤΟ ΣΥΝΟΛΟ ΤΩΝ ROWS (TOTAL_ROWS). ΠΑΡΟΜΟΙΑ ΜΕ ΤΟ STRUCT COLUMN ΤΟΥ DEFAULT SOLUTION.
+
+ColumnBatch: ΑΝΑΠΑΡΙΣΤΑ ΜΙΑ ΜΕΡΔΙΑ ΑΠΟ COLUMNS ΣΑΝ ΕΝΑ ΜΙΚΡΟ ColumnarTable.
+
+ΟΙ ΣΥΝΑΡΤΗΣΕΙΣ ΠΟΥ ΧΡΗΣΙΜΟΠΟΙΟΥΝΤΑΙ ΓΙΑ ΤΗΝ ΑΝΑΠΑΡΑΣΤΑΣΗ ΣΕ ColumnBatch ΕΙΝΑΙ:
+
+column_batch_extract_types: ΟΠΟΥ ΠΑΙΡΝΕΙ ΤΟ TYPE ΑΠΟ ΤΙΣ ΣΤΗΛΕΣ ΚΑΙ ΤΟ ΑΠΟΘΗΚΕΥΕΙ ΣΕ TUPLES
+
+scan_to_column_batch: ΟΠΟΥ ΣΚΑΝΑΡΕΙ ΕΝΑ PHYSICAL COLUMNARTABLE ΣΕ COLUMNARBATCH ΓΙΑ ΝΑ ΤΟ ΠΡΟΕΤΟΙΜΑΣΕΙ ΓΙΑ ΤΟ QUERRY ΠΟΥ ΘΑ ΤΡΕΞΕΙ.
+
+build_columnar_from_batch: ΟΠΟΥ ΠΑΙΡΝΕΙ ΕΝΑ COLUMNARBATCH ΚΑΙ ΤΟ ΚΑΝΕΙ MATERIALIZE ΞΑΝΑ ΣΕ ΕΝΑ COLUMNARTABLE. ΤΟ QUERRY ΕΧΕΙ ΤΡΕΞΕΙ ΚΑΙ ΤΟ ΑΠΟΤΕΛΕΣΜΑ ΕΙΝΑΙ ΣΤΟ COLUMNAR BATCH, ΤΟ ΕΠΙΣΤΡΕΦΕΙ ΣΕ ΚΑΝΟΝΙΚΗ ΜΟΡΦΗ COLUMNARTABLE ΓΙΑ ΤΟ ΕΠΟΜΕΝΟ JOIN, OPERATOR ETC.
+
+3 ΕΡΩΤΗΜΑ: ΤΟ ΚΟΜΜΑΤΙ ΤΟΥ LOOK UP  ΕΙΝΑΙ ΙΔΙΟ ΜΕ ΤΟΝ ΚΩΔΙΚΑ ΤΗΣ ΕΚΦΩΝΗΣΗΣ.  ΓΕΝΙΚΑ ΧΩΡΙΖΕΤΑΙ ΣΕ 2 ΦΑΣΗΣ BUILD - PRODE .ΤΩΡΑ   ΣΤΟ BUILD ΕΠΕΙΔΗ ΔΕΝ ΞΕΡΟΥΜΕ ΠΟΣΑ ΚΛΕΙΔΙΑ ΘΑ ΠΑΝΕ ΣΕ ΚΑΘΕ SLOT ΜΕΣΑ ΣΤΟ DIRECTORY ΑΠΟΘΗΚΕΥΟΥΜΕ ΑΡΧΙΚΑ ΤΑ ΣΤΟΙΧΕΙ ΣΕ 
+ΕΝΑ VECTOR  ΓΙΑ ΚΑΘΕ SLOT ΚΑΙ ΜΕΤΑ ΤΑ ΑΝΤΙΓΡΑΦΟΥΜΕ ΣΤΟΝ BUFFER ΟΤΑΝ ΚΛΗΘΕΙ Η ΣΥΝΑΡΤΗΣΗ FINALIZED. ΑΝ ΔΕΝ ΕΧΕΙ ΚΛΗΘΕΙ 
+ΤΟΤΕ ΤΟ FIND ΕΙΝΑΙ ΑΠΛΑ ΣΑΝ ΕΝΑ HASH TABLE ΜΕ ΑΛΥΣΙΔΕΣ. ΜΕΤΑ ΠΑΙΡΝΕΙ ΤΗΝ ΕΠΙΘΥΜΗΤΗ ΜΟΡΦΗ.
+
 
 <!-- [![Review Assignment Due Date](https://classroom.github.com/assets/deadline-readme-button-22041afd0340ce965d47ae6ef1cefeee28c7c493a6346c4f15d667ab976d596c.svg)](https://classroom.github.com/a/gjaw_qSU)
 
