@@ -1,11 +1,11 @@
 #pragma once   
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <array>
 #include <string>
 #include <type_traits>
-#include <limits>
 
 inline size_t next_power_of_two(size_t n) 
 {
