@@ -35,7 +35,7 @@ struct JoinAlgorithmColumns {
 
         size_t expected = build_batch.row_count;
 
-        size_t num_threads = 12;
+        size_t num_threads = std::thread::hardware_concurrency();
         if (num_threads == 0) num_threads = 1;
 
         ParallelHash<int32_t, size_t> hash_table(expected, num_threads);
