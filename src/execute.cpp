@@ -40,7 +40,7 @@ struct JoinAlgorithmColumns {
 
         ParallelHash<int32_t, size_t> hash_table(expected, num_threads);
 
-        // --- PHASE 1: BUILD ---
+        //PHASE 1 BUILD
         {
             std::vector<std::thread> threads;
             size_t safe_row_count = (build_batch.row_count > 0) ? build_batch.row_count : 1;
@@ -70,10 +70,10 @@ struct JoinAlgorithmColumns {
             }
         }
 
-        // --- PHASE 2: FINALIZE ---
+        //PHASE 2 FINALIZE
         hash_table.finalize();
 
-        // --- PHASE 3: PROBE ---
+        //PHASE 3 PROBE
         std::vector<ColumnBatch> local_results;
         local_results.resize(num_threads);
 
@@ -103,10 +103,10 @@ struct JoinAlgorithmColumns {
                 };
 
                 while (true) {
-                    // Work stealing: each thread claims the next chunk atomically.
+                    //work stealing each thread claims the next chunk atomically.
                     size_t start = next_probe_row.fetch_add(kProbeChunk, std::memory_order_relaxed);
                     if (start >= probe_batch.row_count) {
-                        break; // no more work to steal
+                        break; //no more work to steal
                     }
                     size_t end = std::min(start + kProbeChunk, probe_batch.row_count);
 
@@ -144,7 +144,7 @@ struct JoinAlgorithmColumns {
             }
         }
 
-        // --- PHASE 4: MERGE ---
+        //PHASE 4 MERGE RESULTS
         for (size_t t = 0; t < num_threads; ++t) {
             ColumnBatch& local = local_results[t];
             if (local.row_count == 0) continue;
