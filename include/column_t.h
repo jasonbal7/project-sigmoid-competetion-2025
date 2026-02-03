@@ -259,10 +259,11 @@ inline ColumnBatch scan_to_column_batch
                 const uint8_t* bitmap = page + PAGE_SIZE - (num_rows + 7) / 8;
                 for (uint16_t i = 0; i < num_rows; ++i) {
                     if (get_bitmap_vt(bitmap, i)) {
-                        uint16_t end_offset = offset[data_idx++];
+                        // Store data_idx (index k) instead of end_offset for O(1) materialize
                         uint64_t ref = pack_string_ref(table_id,
                             static_cast<uint8_t>(in_col_idx), static_cast<uint32_t>(page_idx),
-                            end_offset);
+                            static_cast<uint16_t>(data_idx));
+                        data_idx++;  // increment after using
                         dest.append_varchar(ref);
                     } 
                     else {
@@ -289,21 +290,45 @@ inline ColumnBatch scan_to_column_batch
 inline ColumnarTable build_columnar_from_batch
 (const ColumnBatch& batch,const std::vector<DataType>& column_types, const std::vector<ColumnarTable>& inputs) 
 {
-    //rematerialize the batched value_t rows via the same writer pipeline used by scans
+    // Optimize: append column-by-column for better cache locality
+    // Instead of row-by-row with value_at calls, directly iterate column pages
     ValueTColumnarBuilder builder(column_types, inputs);
-    std::vector<value_t>  temp_row(column_types.size(), value_t::make_null());
-
+    
+    if (batch.columns.empty() || batch.row_count == 0) {
+        std::vector<value_t> empty_row;
+        for (size_t row = 0; row < batch.row_count; ++row) {
+            builder.append_row(empty_row);
+        }
+        return builder.finalize();
+    }
+    
+    //[re-allocate temp_row once
+    std::vector<value_t> temp_row(column_types.size(), value_t::make_null());
+    
+    //process rows but use page-aware access
+    size_t num_cols = batch.columns.size();
+    
+    //for each row collect values and append
     for (size_t row = 0; row < batch.row_count; ++row) {
-        for (size_t col = 0; col < batch.columns.size(); ++col) {
-            temp_row[col] = batch.columns[col].value_at(row);
+        for (size_t col = 0; col < num_cols; ++col) {
+            const column_t& src_col = batch.columns[col];
+            if (src_col.ref_pages) {
+                //reference mode - direct array access
+                size_t page_idx = row / src_col.ref_capacity;
+                size_t offset = row % src_col.ref_capacity;
+                auto* raw_page = reinterpret_cast<uint8_t*>((*src_col.ref_pages)[page_idx]);
+                auto* data = reinterpret_cast<int32_t*>(raw_page + 4);
+                temp_row[col] = value_t::make_int32(data[offset]);
+            } 
+            else {
+                //ColumnPage mode - direct page access
+                size_t page_idx = row / ColumnPage::page_size;
+                size_t offset = row % ColumnPage::page_size;
+                const ColumnPage& page = src_col.pages[page_idx];
+                temp_row[col] = page.data[offset];
+            }
         }
         builder.append_row(temp_row);
-    }
-
-    if (batch.columns.empty()) {
-        for (size_t row = 0; row < batch.row_count; ++row) {
-            builder.append_row({});
-        }
     }
 
     return builder.finalize();

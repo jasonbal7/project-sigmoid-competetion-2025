@@ -167,7 +167,14 @@ ColumnBatch execute_hash_join_columns(const Plan& plan, const JoinNode& join,
     auto right_batch = execute_impl_columns(plan, right_idx);
 
     ColumnBatch result_batch(column_batch_extract_types(output_attrs));
-    JoinAlgorithmColumns join_algo{.build_left = join.build_left,
+    
+    // Build on smaller side - general optimization rule
+    bool build_left = join.build_left;
+    if (left_batch.row_count > 0 && right_batch.row_count > 0) {
+        build_left = left_batch.row_count <= right_batch.row_count;
+    }
+    
+    JoinAlgorithmColumns join_algo{.build_left = build_left,
         .left = left_batch,
         .right = right_batch,
         .results = result_batch,

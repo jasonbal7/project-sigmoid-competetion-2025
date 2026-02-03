@@ -186,9 +186,10 @@ inline std::vector<std::vector<value_t>> copy_scan_vt(
                     
                     for (uint16_t i = 0; i < num_rows; ++i) {
                         if (get_bitmap_vt(bitmap, i)) {
-                            uint16_t end_offset = offset[data_idx++];       //end offset for string
+                            // Store data_idx (the index k) instead of end_offset for O(1) lookup
                             uint64_t ref = 
-                            pack_string_ref(table_id, (uint8_t)in_col_idx, (uint32_t)page_idx, end_offset);
+                            pack_string_ref(table_id, (uint8_t)in_col_idx, (uint32_t)page_idx, (uint16_t)data_idx);
+                            data_idx++;  // increment after using
                             results[row_idx++][column_idx] = value_t::make_varchar(ref);
                         }
                         else {
@@ -219,13 +220,14 @@ static inline void unpack_string_ref
 
 //function to convert packed string reference to actual string (from value_t to string) 
 //helper function to ensure that encode and decode are consistent
+//offset now stores data_idx (the index k) directly for O(1) lookup
 static inline std::string materialize_string(const ColumnarTable& table, uint64_t packed_ref) 
 {
     uint16_t table_id;
     uint8_t column_id;
     uint32_t page_idx;
-    uint16_t offset;
-    unpack_string_ref(packed_ref, table_id, column_id, page_idx, offset);
+    uint16_t data_idx;      //this is now the index k not end_offset
+    unpack_string_ref(packed_ref, table_id, column_id, page_idx, data_idx);
 
     if (column_id >= table.columns.size()) {
         throw std::runtime_error("materialize_string: column_id out of range");
@@ -242,59 +244,29 @@ static inline std::string materialize_string(const ColumnarTable& table, uint64_
 
     //CASE A: long-string pages (first page)
     if (num_rows == 0xFFFF) {
-
-        std::string out;            //string to return for long pages
+        std::string out;
         uint32_t cur = page_idx;
         while (cur < col.pages.size()) {
-
             const uint8_t* cur_page = reinterpret_cast<uint8_t*>(col.pages[cur]->data);
             uint16_t cur_nr = *reinterpret_cast<const uint16_t*>(cur_page);
-
             if (cur_nr != 0xFFFF && cur_nr != 0xFFFE) break;
-
             uint16_t num_chars = *reinterpret_cast<const uint16_t*>(cur_page + 2);
             const char* data_begin = reinterpret_cast<const char*>(cur_page + 4);
             out.append(data_begin, num_chars);
-
-            //if this page is 0xFFFF (first), the next may be 0xFFFE continuation
-            //if this page is 0xFFFE (continuation), we continue until a page that is not 0xFFFE
             ++cur;
-            if (cur < col.pages.size()) {
-                //if next page is not continuation, we still stop after appending; loop will break on next iteration if needed
-                const uint8_t* nextp = reinterpret_cast<const uint8_t*>(col.pages[cur]->data);
-                uint16_t next_nr = *reinterpret_cast<const uint16_t*>(nextp);
-                if (next_nr != 0xFFFE) {
-                    //We appended only the first page; if next is not continuation, stop
-                    //(loop will check cur's page on next iteration; but we already incremented cur; break)
-                    //But safer: continue loop and let while condition break if not 0xFFFF/0xFFFE
-                    ;
-                }
-            }
         }
         return out;
     }
 
-    //CASE B: Normal VARCHAR page
+    //CASE B: Normal VARCHAR page - O(1) lookup using data_idx directly
     uint16_t num_non_null = *reinterpret_cast<const uint16_t*>(page + 2);
-    const uint16_t* offsets = reinterpret_cast<uint16_t*>(page + 4);
+    const uint16_t* offsets = reinterpret_cast<const uint16_t*>(page + 4);
     const char* char_begin = reinterpret_cast<const char*>(page + 4 + num_non_null * 2);
 
-    //offset stored in packed_ref is *end_offset* relative to char_begin (as used in copy_scan_vt)
-    uint16_t end_offset = offset;
-    //find the index k such that offsets[k] == end_offset
-    ssize_t found_k = -1;
-    for (uint16_t k = 0; k < num_non_null; ++k) {
-        if (offsets[k] == end_offset) {
-            found_k = k;            //choose the last occurrence
-        }
-    }
-
-    if (found_k < 0) {
-        throw std::runtime_error("materialize_string: offset not found in offsets array");
-    }
-    
-    uint16_t start_offset = (found_k == 0) ? 0 : offsets[found_k - 1];
-    uint16_t str_length = (uint16_t)(end_offset - start_offset);
+    //data_idx is the index k, so we can directly compute start and end
+    uint16_t start_offset = (data_idx == 0) ? 0 : offsets[data_idx - 1];
+    uint16_t end_offset = offsets[data_idx];
+    uint16_t str_length = end_offset - start_offset;
     return std::string(char_begin + start_offset, str_length);
 }
 
