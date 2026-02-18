@@ -2,9 +2,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 #include <stdexcept>
 #include <tuple>
+#include <algorithm>
 
 #include "plan.h"
 #include "value_t.h"
@@ -87,10 +89,6 @@ struct column_t {
 
     value_t value_at(size_t row_idx) const 
     {
-        if (row_idx >= total_rows) {
-            throw std::out_of_range("column_t::value_at row_idx out of range");
-        }
-
         if (ref_pages) {
             //reference mode true
             size_t page_idx = row_idx / ref_capacity;
@@ -105,15 +103,11 @@ struct column_t {
         }    
         size_t page_idx = row_idx / ColumnPage::page_size;
         size_t offset = row_idx % ColumnPage::page_size;
-        const ColumnPage& page = pages[page_idx];
-        return page.data[offset];
+        return pages[page_idx].data[offset];
     }
 
     bool is_null_row(size_t row_idx) const 
     {
-        if (row_idx >= total_rows) {
-            throw std::out_of_range("column_t::is_null_row row_idx out of range");
-        }
         if (ref_pages) {
             return false; 
         }
@@ -121,6 +115,7 @@ struct column_t {
         size_t offset = row_idx % ColumnPage::page_size;
         return pages[page_idx].is_null(offset);
     }
+    
     //helper function to set the reference mode
     void set_reference(const std::vector<Page*>* source_pages, size_t capacity, size_t rows) {
         ref_pages = source_pages;
@@ -290,46 +285,96 @@ inline ColumnBatch scan_to_column_batch
 inline ColumnarTable build_columnar_from_batch
 (const ColumnBatch& batch,const std::vector<DataType>& column_types, const std::vector<ColumnarTable>& inputs) 
 {
-    // Optimize: append column-by-column for better cache locality
-    // Instead of row-by-row with value_at calls, directly iterate column pages
-    ValueTColumnarBuilder builder(column_types, inputs);
+    //column by column processing for better cache locality and less overhead
+    ColumnarTable table;
+    table.num_rows = batch.row_count;
+    table.columns.reserve(column_types.size());
     
     if (batch.columns.empty() || batch.row_count == 0) {
-        std::vector<value_t> empty_row;
-        for (size_t row = 0; row < batch.row_count; ++row) {
-            builder.append_row(empty_row);
+        for (auto type : column_types) {
+            table.columns.emplace_back(type);
         }
-        return builder.finalize();
+        return table;
     }
     
-    //[re-allocate temp_row once
-    std::vector<value_t> temp_row(column_types.size(), value_t::make_null());
+    size_t num_cols = column_types.size();
+    size_t num_rows = batch.row_count;
     
-    //process rows but use page-aware access
-    size_t num_cols = batch.columns.size();
-    
-    //for each row collect values and append
-    for (size_t row = 0; row < batch.row_count; ++row) {
-        for (size_t col = 0; col < num_cols; ++col) {
-            const column_t& src_col = batch.columns[col];
+    for (size_t col = 0; col < num_cols; ++col) {
+        table.columns.emplace_back(column_types[col]);
+        Column& out_column = table.columns.back();
+        const column_t& src_col = batch.columns[col];
+        
+        switch (column_types[col]) {
+        case DataType::INT32: {
+            ColumnInserter<int32_t> inserter(out_column);
+            
             if (src_col.ref_pages) {
-                //reference mode - direct array access
-                size_t page_idx = row / src_col.ref_capacity;
-                size_t offset = row % src_col.ref_capacity;
-                auto* raw_page = reinterpret_cast<uint8_t*>((*src_col.ref_pages)[page_idx]);
-                auto* data = reinterpret_cast<int32_t*>(raw_page + 4);
-                temp_row[col] = value_t::make_int32(data[offset]);
-            } 
-            else {
-                //ColumnPage mode - direct page access
-                size_t page_idx = row / ColumnPage::page_size;
-                size_t offset = row % ColumnPage::page_size;
-                const ColumnPage& page = src_col.pages[page_idx];
-                temp_row[col] = page.data[offset];
+                //reference mode - batch per page to avoid division per row
+                size_t capacity = src_col.ref_capacity;
+                size_t row = 0;
+                for (size_t p = 0; p < src_col.ref_pages->size() && row < num_rows; ++p) {
+                    auto* raw_page = reinterpret_cast<uint8_t*>((*src_col.ref_pages)[p]);
+                    auto* data = reinterpret_cast<int32_t*>(raw_page + 4);
+                    size_t count = std::min(capacity, num_rows - row);
+                    for (size_t i = 0; i < count; ++i) {
+                        inserter.insert(data[i]);
+                    }
+                    row += count;
+                }
             }
+            else {
+                //ColumnPage mode - iterate pages directly for cache locality
+                size_t row = 0;
+                for (size_t p = 0; p < src_col.pages.size() && row < num_rows; ++p) {
+                    const ColumnPage& page = src_col.pages[p];
+                    size_t count = std::min((size_t)page.count, num_rows - row);
+                    for (size_t i = 0; i < count; ++i) {
+                        value_t val = page.data[i];
+                        if (val.is_null()) {
+                            inserter.insert_null();
+                        } else {
+                            inserter.insert(val.get_int32());
+                        }
+                        ++row;
+                    }
+                }
+            }
+            inserter.finalize();
+            break;
         }
-        builder.append_row(temp_row);
+        case DataType::VARCHAR: {
+            ColumnInserter<std::string> inserter(out_column);
+            
+            //columnPage mode - iterate pages directly
+            size_t row = 0;
+            for (size_t p = 0; p < src_col.pages.size() && row < num_rows; ++p) {
+                const ColumnPage& page = src_col.pages[p];
+                size_t count = std::min((size_t)page.count, num_rows - row);
+                for (size_t i = 0; i < count; ++i) {
+                    value_t val = page.data[i];
+                    if (val.is_null()) {
+                        inserter.insert_null();
+                    } else {
+                        uint64_t packed_ref = val.get_string_ref();
+                        uint16_t table_id;
+                        uint8_t column_id;
+                        uint32_t page_idx;
+                        uint16_t offset;
+                        unpack_string_ref(packed_ref, table_id, column_id, page_idx, offset);
+                        std::string materialized = materialize_string(inputs[table_id], packed_ref);
+                        inserter.insert(materialized);
+                    }
+                    ++row;
+                }
+            }
+            inserter.finalize();
+            break;
+        }
+        default:
+            throw std::runtime_error("build_columnar_from_batch: unsupported type");
+        }
     }
-
-    return builder.finalize();
+    
+    return table;
 }

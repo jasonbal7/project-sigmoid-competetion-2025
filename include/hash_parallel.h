@@ -198,6 +198,18 @@ public:
         return directory[slot].count;
     }
 
+    //returns chain start pointer and bucket size combined with ONE hash computation
+    std::pair<StoredTuple*, size_t> find_entry(Key key) {
+        if (tuple_storage.empty()) return {nullptr, 0};
+        
+        const uint32_t h32 = static_cast<uint32_t>(_mm_crc32_u64(0, static_cast<uint64_t>(key)));
+        size_t slot = static_cast<uint64_t>(h32) >> shift;
+        
+        if (slot >= directory.size() || directory[slot].count == 0) return {nullptr, 0};
+        
+        return {&tuple_storage[directory[slot].start_index], directory[slot].count};
+    }
+
 private:
     void postProcessBuild(size_t partition, size_t global_start_offset) {
         size_t dir_len = directory.size();

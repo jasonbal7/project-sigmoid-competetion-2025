@@ -37,6 +37,11 @@ struct JoinAlgorithmColumns {
 
         size_t num_threads = std::thread::hardware_concurrency();
         if (num_threads == 0) num_threads = 1;
+        
+        // For small tables, reduce thread count to avoid overhead
+        size_t total_rows = build_batch.row_count + probe_batch.row_count;
+        if (total_rows < 8000) num_threads = 1;
+        else if (total_rows < 50000) num_threads = std::min(num_threads, (size_t)4);
 
         ParallelHash<int32_t, size_t> hash_table(expected, num_threads);
 
@@ -86,18 +91,17 @@ struct JoinAlgorithmColumns {
         {
             std::vector<std::thread> threads;
             std::atomic_size_t next_probe_row{0};
-            constexpr size_t kProbeChunk = 2048;
+            constexpr size_t kProbeChunk = 4096;
 
             auto probe_task = [&](size_t t) {
                 auto& my_result_batch = local_results[t];
+                const size_t num_output_cols = output_attrs.size();
 
                 auto append_match = [&](size_t left_idx, size_t right_idx) {
-                    for (size_t out_idx = 0; out_idx < output_attrs.size(); ++out_idx) {
-                        auto [col_idx, _] = output_attrs[out_idx];
-                        value_t val = value_t::make_null();
-                        if (col_idx < left_width) val = left.columns[col_idx].value_at(left_idx);
-                        else val = right.columns[col_idx - left_width].value_at(right_idx);
-                        my_result_batch.columns[out_idx].append(val);
+                    for (size_t out_idx = 0; out_idx < num_output_cols; ++out_idx) {
+                        const auto& mapping = col_map[out_idx];
+                        size_t src_idx = mapping.from_left ? left_idx : right_idx;
+                        my_result_batch.columns[out_idx].append(mapping.src_col->value_at_unchecked(src_idx));
                     }
                     my_result_batch.increment_rows();
                 };
@@ -116,11 +120,10 @@ struct JoinAlgorithmColumns {
 
                         int32_t key = key_val.get_int32();
 
-                        //key instead of hash
-                        auto* chain = hash_table.find_chain_start(key);
+                        // Single hash computation for both chain start and size
+                        auto [chain, len] = hash_table.find_entry(key);
                         if (!chain) continue;
 
-                        size_t len = hash_table.get_bucket_size(key);
                         for (size_t k = 0; k < len; ++k) {
                             if (chain[k].key == key) {
                                 size_t build_idx = chain[k].val;
@@ -144,16 +147,9 @@ struct JoinAlgorithmColumns {
             }
         }
 
-        //PHASE 4 MERGE RESULTS
+        //PHASE 4 MERGE RESULTS - bulk page merge instead of element-by-element
         for (size_t t = 0; t < num_threads; ++t) {
-            ColumnBatch& local = local_results[t];
-            if (local.row_count == 0) continue;
-            for (size_t r = 0; r < local.row_count; ++r) {
-                for (size_t c = 0; c < results.columns.size(); ++c) {
-                    results.columns[c].append(local.columns[c].value_at(r));
-                }
-                results.increment_rows();
-            }
+            results.merge_from(local_results[t]);
         }
     }
 };   
