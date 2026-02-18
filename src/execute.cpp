@@ -99,9 +99,12 @@ struct JoinAlgorithmColumns {
 
                 auto append_match = [&](size_t left_idx, size_t right_idx) {
                     for (size_t out_idx = 0; out_idx < num_output_cols; ++out_idx) {
-                        const auto& mapping = col_map[out_idx];
-                        size_t src_idx = mapping.from_left ? left_idx : right_idx;
-                        my_result_batch.columns[out_idx].append(mapping.src_col->value_at_unchecked(src_idx));
+                        auto [col_idx, dtype] = output_attrs[out_idx];
+                        bool from_left = col_idx < left_width;
+                        size_t src_col = from_left ? col_idx : col_idx - left_width;
+                        size_t src_row = from_left ? left_idx : right_idx;
+                        const column_t& src = from_left ? left.columns[src_col] : right.columns[src_col];
+                        my_result_batch.columns[out_idx].append(src.value_at(src_row));
                     }
                     my_result_batch.increment_rows();
                 };
@@ -147,9 +150,15 @@ struct JoinAlgorithmColumns {
             }
         }
 
-        //PHASE 4 MERGE RESULTS - bulk page merge instead of element-by-element
+        //PHASE 4 MERGE RESULTS - element-by-element
         for (size_t t = 0; t < num_threads; ++t) {
-            results.merge_from(local_results[t]);
+            auto& local = local_results[t];
+            for (size_t r = 0; r < local.row_count; ++r) {
+                for (size_t c = 0; c < results.columns.size(); ++c) {
+                    results.columns[c].append(local.columns[c].value_at(r));
+                }
+                results.increment_rows();
+            }
         }
     }
 };   
@@ -206,10 +215,7 @@ ColumnBatch execute_impl_columns(const Plan& plan, size_t node_idx) {
 ColumnarTable execute(const Plan& plan, [[maybe_unused]] void* context) {
     ColumnBatch result_columns = execute_impl_columns(plan, plan.root);
 
-    namespace views = ranges::views;
-    auto result_types = plan.nodes[plan.root].output_attrs
-        | views::transform([](const auto& attr) { return std::get<1>(attr); })
-        | ranges::to<std::vector<DataType>>();
+    auto result_types = column_batch_extract_types(plan.nodes[plan.root].output_attrs);
 
     return build_columnar_from_batch(result_columns, result_types, plan.inputs);
 }
