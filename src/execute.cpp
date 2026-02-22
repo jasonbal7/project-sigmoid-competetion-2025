@@ -87,6 +87,19 @@ struct JoinAlgorithmColumns {
 
         const column_t& probe_key_col = probe_batch.columns[probe_key_idx];
         size_t left_width = left.columns.size();
+
+        // Precompute output column mapping to avoid recomputing per match
+        struct ColMapping {
+            bool from_left;
+            size_t src_col_idx;
+        };
+        const size_t num_output_cols = output_attrs.size();
+        std::vector<ColMapping> col_map(num_output_cols);
+        for (size_t i = 0; i < num_output_cols; ++i) {
+            auto [col_idx, dtype] = output_attrs[i];
+            col_map[i].from_left = col_idx < left_width;
+            col_map[i].src_col_idx = col_map[i].from_left ? col_idx : col_idx - left_width;
+        }
         
         {
             std::vector<std::thread> threads;
@@ -95,15 +108,12 @@ struct JoinAlgorithmColumns {
 
             auto probe_task = [&](size_t t) {
                 auto& my_result_batch = local_results[t];
-                const size_t num_output_cols = output_attrs.size();
 
                 auto append_match = [&](size_t left_idx, size_t right_idx) {
                     for (size_t out_idx = 0; out_idx < num_output_cols; ++out_idx) {
-                        auto [col_idx, dtype] = output_attrs[out_idx];
-                        bool from_left = col_idx < left_width;
-                        size_t src_col = from_left ? col_idx : col_idx - left_width;
-                        size_t src_row = from_left ? left_idx : right_idx;
-                        const column_t& src = from_left ? left.columns[src_col] : right.columns[src_col];
+                        const auto& m = col_map[out_idx];
+                        size_t src_row = m.from_left ? left_idx : right_idx;
+                        const column_t& src = m.from_left ? left.columns[m.src_col_idx] : right.columns[m.src_col_idx];
                         my_result_batch.columns[out_idx].append(src.value_at(src_row));
                     }
                     my_result_batch.increment_rows();
@@ -123,7 +133,7 @@ struct JoinAlgorithmColumns {
 
                         int32_t key = key_val.get_int32();
 
-                        // Single hash computation for both chain start and size
+                        // find_entry integrates global bloom + per-slot bloom + directory lookup
                         auto [chain, len] = hash_table.find_entry(key);
                         if (!chain) continue;
 
@@ -150,15 +160,38 @@ struct JoinAlgorithmColumns {
             }
         }
 
-        //PHASE 4 MERGE RESULTS - element-by-element
+        //PHASE 4 MERGE RESULTS - bulk memcpy while keeping pages packed
         for (size_t t = 0; t < num_threads; ++t) {
             auto& local = local_results[t];
-            for (size_t r = 0; r < local.row_count; ++r) {
-                for (size_t c = 0; c < results.columns.size(); ++c) {
-                    results.columns[c].append(local.columns[c].value_at(r));
+            if (local.row_count == 0) continue;
+            for (size_t c = 0; c < results.columns.size(); ++c) {
+                column_t& dst = results.columns[c];
+                column_t& src = local.columns[c];
+                for (auto& src_page : src.pages) {
+                    size_t src_offset = 0;
+                    while (src_offset < src_page.count) {
+                        ColumnPage* dst_page = dst.ensure_back_page();
+                        size_t space = ColumnPage::page_size - dst_page->count;
+                        size_t to_copy = std::min(space, (size_t)(src_page.count - src_offset));
+                        
+                        std::memcpy(&dst_page->data[dst_page->count],
+                                    &src_page.data[src_offset],
+                                    to_copy * sizeof(value_t));
+                        
+                        for (size_t i = 0; i < to_copy; ++i) {
+                            if (src_page.is_null(src_offset + i))
+                                dst_page->set_null(dst_page->count + i);
+                            else
+                                dst_page->clear_null(dst_page->count + i);
+                        }
+                        
+                        dst_page->count += to_copy;
+                        dst.total_rows += to_copy;
+                        src_offset += to_copy;
+                    }
                 }
-                results.increment_rows();
             }
+            results.row_count += local.row_count;
         }
     }
 };   

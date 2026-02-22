@@ -8,6 +8,7 @@
 #include <array>
 #include <iostream>
 #include <algorithm>
+#include <memory>
 #include <hashes.h> 
 #include <nmmintrin.h>
 #include <thread> 
@@ -31,12 +32,6 @@ public:
         Value val;
     };
 
-    struct DirEntry {
-        uint64_t start_index; 
-        uint64_t count;       
-    };
-
-
 private:
     struct ThreadLocalData {
         // --- PER-THREAD MEMORY MANAGEMENT (NO MUTEX) ---
@@ -59,15 +54,39 @@ private:
     std::vector<ThreadLocalData> thread_data; 
     size_t num_threads;
 
-    std::vector<DirEntry> directory;
+    // Packed directory: each entry is [end_offset(48 bits) | per-slot bloom(16 bits)]
+    // After finalize, end_offset is the exclusive end index of tuples for this slot.
+    // Start index = previous slot's end_offset (or 0 for slot 0).
+    // This matches the unchained hash table paper design.
+    std::vector<uint64_t> directory;
+    size_t directory_size{0};
+
     std::vector<StoredTuple> tuple_storage; 
     bool finalized = false;
     size_t shift; 
 
+    // Global bloom filter - 64KB for fast coarse pre-filter before directory access
+    static constexpr size_t BLOOM_BITS = 1 << 19;  // 512K bits = 64KB
+    static constexpr size_t BLOOM_MASK = BLOOM_BITS - 1;
+    static constexpr size_t BLOOM_WORDS = BLOOM_BITS / 64;
+    std::unique_ptr<std::atomic<uint64_t>[]> bloom_;
+
+    // Per-slot bloom tag: 4 bits set from 4 disjoint 4-bit chunks of hash suffix
+    // Matches the unchained hash table paper: computeTag(hash)
+    static inline uint16_t bloom_tag(uint32_t suffix) {
+        uint16_t bits = 0;
+        bits |= uint16_t(1u << (suffix & 0xF));
+        bits |= uint16_t(1u << ((suffix >> 4) & 0xF));
+        bits |= uint16_t(1u << ((suffix >> 8) & 0xF));
+        bits |= uint16_t(1u << ((suffix >> 12) & 0xF));
+        return bits;
+    }
+
 public:
     explicit ParallelHash(size_t expected_rows, size_t n_threads) 
-        : num_threads(n_threads) 
+        : num_threads(n_threads), bloom_(new std::atomic<uint64_t>[BLOOM_WORDS])
     {
+        std::memset(bloom_.get(), 0, BLOOM_WORDS * sizeof(std::atomic<uint64_t>));
         thread_data.resize(num_threads);
         size_t target_buckets = (expected_rows > 0 ? expected_rows : 1);
         
@@ -76,6 +95,7 @@ public:
         if (bits < 8) bits = 8; 
         
         shift = 32 - bits; 
+        directory_size = 1ULL << bits;
     }
 
     // Destructor: frees all memory from ALL threads
@@ -92,6 +112,12 @@ public:
         const uint32_t h32 = static_cast<uint32_t>(_mm_crc32_u64(0, static_cast<uint64_t>(key)));
         const uint64_t h = static_cast<uint64_t>(h32);
         const size_t part_idx = static_cast<size_t>(h32 >> PARTITION_SHIFT);
+
+        // Global bloom filter (atomic for multi-thread safety)
+        uint32_t gbit1 = h32 & BLOOM_MASK;
+        uint32_t gbit2 = (h32 >> 13) & BLOOM_MASK;
+        bloom_[gbit1 >> 6].fetch_or(1ULL << (gbit1 & 63), std::memory_order_relaxed);
+        bloom_[gbit2 >> 6].fetch_or(1ULL << (gbit2 & 63), std::memory_order_relaxed);
 
         auto& t_data = thread_data[thread_id];
         auto& p_buf = t_data.partitions[part_idx];
@@ -134,9 +160,7 @@ public:
     void finalize() {
         if (finalized) return;
 
-        size_t dir_size = 1ULL << (32 - shift);
-        directory.resize(dir_size);
-        for(auto& e : directory) { e.start_index = 0; e.count = 0; }
+        directory.assign(directory_size, 0);  // zero-initialized packed entries
 
         std::vector<size_t> partition_offsets(NUM_PARTITIONS + 1, 0);
         size_t total_tuples = 0;
@@ -173,50 +197,58 @@ public:
         finalized = true;
     }
 
-
-    StoredTuple* find_chain_start(Key key) {
-        if (tuple_storage.empty()) return nullptr;
-        
-        const uint32_t h32 = static_cast<uint32_t>(_mm_crc32_u64(0, static_cast<uint64_t>(key)));
-        const uint64_t h = static_cast<uint64_t>(h32);
-        size_t slot = h >> shift;
-        
-        if (slot >= directory.size()) return nullptr;
-        if (directory[slot].count == 0) return nullptr;
-        
-        return &tuple_storage[directory[slot].start_index];
-    }
-    
-    size_t get_bucket_size(Key key) {
-        if (tuple_storage.empty()) return 0;
-        
-        const uint32_t h32 = static_cast<uint32_t>(_mm_crc32_u64(0, static_cast<uint64_t>(key)));
-        const uint64_t h = static_cast<uint64_t>(h32);
-        size_t slot = h >> shift;
-        
-        if (slot >= directory.size()) return 0;
-        return directory[slot].count;
-    }
-
-    //returns chain start pointer and bucket size combined with ONE hash computation
+    // Combined probe: global bloom -> directory lookup -> per-slot bloom -> return chain
+    // Single hash computation for all checks.
     std::pair<StoredTuple*, size_t> find_entry(Key key) {
         if (tuple_storage.empty()) return {nullptr, 0};
         
         const uint32_t h32 = static_cast<uint32_t>(_mm_crc32_u64(0, static_cast<uint64_t>(key)));
+        
+        // 1) Global bloom filter check (coarse pre-filter)
+        uint32_t gbit1 = h32 & BLOOM_MASK;
+        uint32_t gbit2 = (h32 >> 13) & BLOOM_MASK;
+        if (!(bloom_[gbit1 >> 6].load(std::memory_order_relaxed) & (1ULL << (gbit1 & 63))) ||
+            !(bloom_[gbit2 >> 6].load(std::memory_order_relaxed) & (1ULL << (gbit2 & 63))))
+            return {nullptr, 0};
+        
+        // 2) Directory lookup
         size_t slot = static_cast<uint64_t>(h32) >> shift;
+        if (slot >= directory_size) return {nullptr, 0};
         
-        if (slot >= directory.size() || directory[slot].count == 0) return {nullptr, 0};
+        uint64_t entry = directory[slot];
         
-        return {&tuple_storage[directory[slot].start_index], directory[slot].count};
+        // 3) Per-slot bloom filter check (16-bit, 4 bits set per key)
+        uint16_t bloom = static_cast<uint16_t>(entry & 0xFFFF);
+        uint16_t mask = bloom_tag(h32);
+        if ((bloom & mask) != mask) return {nullptr, 0};
+        
+        // 4) Get tuple range: [start, end)
+        size_t end_off = entry >> 16;
+        size_t start_off = (slot == 0) ? 0 : (directory[slot - 1] >> 16);
+        
+        if (start_off >= end_off) return {nullptr, 0};
+        
+        return {&tuple_storage[start_off], end_off - start_off};
+    }
+
+    // Standalone global bloom check for backward compatibility
+    bool bloom_check(Key key) const {
+        const uint32_t h32 = static_cast<uint32_t>(_mm_crc32_u64(0, static_cast<uint64_t>(key)));
+        uint32_t bit1 = h32 & BLOOM_MASK;
+        uint32_t bit2 = (h32 >> 13) & BLOOM_MASK;
+        return (bloom_[bit1 >> 6].load(std::memory_order_relaxed) & (1ULL << (bit1 & 63))) &&
+               (bloom_[bit2 >> 6].load(std::memory_order_relaxed) & (1ULL << (bit2 & 63)));
     }
 
 private:
+    // Paper-style postProcessBuild: count + bloom accumulation, prefix sum, copy with cursor advance
     void postProcessBuild(size_t partition, size_t global_start_offset) {
-        size_t dir_len = directory.size();
-        size_t slots_per_partition = dir_len / NUM_PARTITIONS;
+        size_t slots_per_partition = directory_size / NUM_PARTITIONS;
         size_t start_slot = partition * slots_per_partition;
         
-        // STEP 1: COUNT
+        // STEP 1: COUNT + accumulate per-slot bloom filter
+        // Upper 48 bits: tuple count, Lower 16 bits: bloom filter
+        // Matches paper: directory[slot] += sizeof(T) << 16; directory[slot] |= computeTag(hash)
         for (size_t t = 0; t < num_threads; ++t) {
             auto& p_buf = thread_data[t].partitions[partition];
             ChunkHeader* curr = p_buf.head;
@@ -225,25 +257,29 @@ private:
                 for (uint32_t i = 0; i < curr->count; ++i) {
                     StoredTuple* tuple = reinterpret_cast<StoredTuple*>(ptr);
                     size_t slot = tuple->hash >> shift;
-                    directory[slot].count++;
+                    uint32_t suffix = static_cast<uint32_t>(tuple->hash);
+                    directory[slot] += (1ULL << 16);        // count in upper 48 bits
+                    directory[slot] |= bloom_tag(suffix);   // bloom in lower 16 bits
                     ptr += sizeof(StoredTuple);
                 }
                 curr = curr->next;
             }
         }
 
-        // STEP 2: OFFSETS
-        size_t current_offset = global_start_offset;
-        std::vector<size_t> write_offsets(slots_per_partition);
-
+        // STEP 2: PREFIX SUM - convert counts to start offsets, preserve bloom
+        // Matches paper: directory[i] = (cur << 16) | ((u16)directory[i])
+        size_t cur = global_start_offset;
         for (size_t i = 0; i < slots_per_partition; ++i) {
             size_t slot = start_slot + i;
-            directory[slot].start_index = current_offset; 
-            write_offsets[i] = current_offset; 
-            current_offset += directory[slot].count;
+            size_t count = directory[slot] >> 16;
+            uint16_t bloom = static_cast<uint16_t>(directory[slot] & 0xFFFF);
+            directory[slot] = (static_cast<uint64_t>(cur) << 16) | bloom;
+            cur += count;
         }
 
-        // STEP 3: WRITE
+        // STEP 3: COPY tuples to final storage, advance write position in directory
+        // Matches paper: *target = tuple; directory[slot] += sizeof(T) << 16
+        // After this step, directory[slot] >> 16 == end offset for each slot
         for (size_t t = 0; t < num_threads; ++t) {
             auto& p_buf = thread_data[t].partitions[partition];
             ChunkHeader* curr = p_buf.head;
@@ -252,13 +288,9 @@ private:
                 for (uint32_t i = 0; i < curr->count; ++i) {
                     StoredTuple* src = reinterpret_cast<StoredTuple*>(ptr);
                     size_t slot = src->hash >> shift;
-                    
-                    size_t relative_slot = slot - start_slot;
-                    size_t write_pos = write_offsets[relative_slot];
-                    
+                    size_t write_pos = directory[slot] >> 16;
                     tuple_storage[write_pos] = *src;
-                    write_offsets[relative_slot]++;
-                    
+                    directory[slot] += (1ULL << 16);  // advance cursor, bloom bits unchanged
                     ptr += sizeof(StoredTuple);
                 }
                 curr = curr->next;
